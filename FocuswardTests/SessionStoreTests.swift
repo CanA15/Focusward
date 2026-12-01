@@ -3,10 +3,7 @@ import XCTest
 
 final class SessionStoreTests: XCTestCase {
     func testPersistsAndClearsSessionStateLocally() throws {
-        let suiteName = "FocuswardTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
+        let defaults = try makeDefaults()
         let store = SessionStore(defaults: defaults)
         let end = Date(timeIntervalSince1970: 2_000_000_000)
 
@@ -26,9 +23,7 @@ final class SessionStoreTests: XCTestCase {
     }
 
     func testClearingASessionRemovesTheSavedEarlyEndCooldown() throws {
-        let suiteName = "FocuswardTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try makeDefaults()
 
         defaults.set(2_000_000_000.0, forKey: "earlyEndReadyAt")
         defaults.set(42.0, forKey: "earlyEndRemainingSeconds")
@@ -40,10 +35,7 @@ final class SessionStoreTests: XCTestCase {
     }
 
     func testPersistsDailyLimitsLocally() throws {
-        let suiteName = "FocuswardTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
+        let defaults = try makeDefaults()
         let start = Date(timeIntervalSince1970: 2_000_000_000)
         var limits = DailyLimits(now: start)
         XCTAssertTrue(
@@ -62,10 +54,7 @@ final class SessionStoreTests: XCTestCase {
     }
 
     func testMovesUnreadableDailyLimitsToASeparateKey() throws {
-        let suiteName = "FocuswardTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
+        let defaults = try makeDefaults()
         let unreadable = Data("not a property list".utf8)
         defaults.set(unreadable, forKey: "dailyLimits")
         let store = SessionStore(defaults: defaults)
@@ -75,5 +64,11 @@ final class SessionStoreTests: XCTestCase {
 
         try store.saveDailyLimits(DailyLimits(now: Date(timeIntervalSince1970: 2_000_000_000)))
         XCTAssertEqual(defaults.data(forKey: "unreadableDailyLimits"), unreadable)
+    }
+
+    private func makeDefaults() throws -> UserDefaults {
+        let suiteName = "FocuswardTests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        return try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 }
