@@ -7,14 +7,18 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		B10000000000000000000034 /* SafariAutomationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* SafariAutomationTests.swift */; };
+		B10000000000000000000043 /* ScriptingDictionaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000043 /* ScriptingDictionaryTests.swift */; };
+		B10000000000000000000045 /* BrowserAutomationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000045 /* BrowserAutomationTests.swift */; };
+		B10000000000000000000046 /* FirefoxAccessibilityAutomationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000046 /* FirefoxAccessibilityAutomationTests.swift */; };
 		B10000000000000000000037 /* FocuswardModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* FocuswardModelTests.swift */; };
 		B10000000000000000000038 /* BundleResourcesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* BundleResourcesTests.swift */; };
 		B10000000000000000000001 /* FocuswardApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* FocuswardApp.swift */; };
 		B10000000000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* AppDelegate.swift */; };
 		B10000000000000000000003 /* DomainMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* DomainMatcher.swift */; };
 		B10000000000000000000004 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* SessionStore.swift */; };
-		B10000000000000000000005 /* SafariAutomation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* SafariAutomation.swift */; };
+		B10000000000000000000044 /* ScriptingDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000044 /* ScriptingDictionary.swift */; };
+		B10000000000000000000047 /* BrowserAutomation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000047 /* BrowserAutomation.swift */; };
+		B10000000000000000000048 /* FirefoxAccessibilityAutomation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000048 /* FirefoxAccessibilityAutomation.swift */; };
 		B10000000000000000000006 /* FocuswardModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* FocuswardModel.swift */; };
 		B10000000000000000000007 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* ContentView.swift */; };
 		B10000000000000000000039 /* FocusSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* FocusSessionView.swift */; };
@@ -44,7 +48,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		A10000000000000000000034 /* SafariAutomationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariAutomationTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000043 /* ScriptingDictionaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptingDictionaryTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000045 /* BrowserAutomationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserAutomationTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000046 /* FirefoxAccessibilityAutomationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirefoxAccessibilityAutomationTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000037 /* FocuswardModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocuswardModelTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000038 /* BundleResourcesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleResourcesTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000010 /* Focusward.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Focusward.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -52,7 +58,9 @@
 		A10000000000000000000012 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* DomainMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DomainMatcher.swift; sourceTree = "<group>"; };
 		A10000000000000000000014 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
-		A10000000000000000000015 /* SafariAutomation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariAutomation.swift; sourceTree = "<group>"; };
+		A10000000000000000000044 /* ScriptingDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptingDictionary.swift; sourceTree = "<group>"; };
+		A10000000000000000000047 /* BrowserAutomation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserAutomation.swift; sourceTree = "<group>"; };
+		A10000000000000000000048 /* FirefoxAccessibilityAutomation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirefoxAccessibilityAutomation.swift; sourceTree = "<group>"; };
 		A10000000000000000000016 /* FocuswardModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocuswardModel.swift; sourceTree = "<group>"; };
 		A10000000000000000000017 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		A10000000000000000000039 /* FocusSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusSessionView.swift; sourceTree = "<group>"; };
@@ -123,7 +131,9 @@
 				A10000000000000000000013 /* DomainMatcher.swift */,
 				A10000000000000000000023 /* FocusDuration.swift */,
 				A10000000000000000000028 /* DailyLimits.swift */,
-				A10000000000000000000015 /* SafariAutomation.swift */,
+				A10000000000000000000044 /* ScriptingDictionary.swift */,
+				A10000000000000000000047 /* BrowserAutomation.swift */,
+				A10000000000000000000048 /* FirefoxAccessibilityAutomation.swift */,
 				A10000000000000000000014 /* SessionStore.swift */,
 				A10000000000000000000019 /* Info.plist */,
 				A10000000000000000000025 /* Assets.xcassets */,
@@ -144,7 +154,9 @@
 		A10000000000000000000005 /* FocuswardTests */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000034 /* SafariAutomationTests.swift */,
+				A10000000000000000000043 /* ScriptingDictionaryTests.swift */,
+				A10000000000000000000045 /* BrowserAutomationTests.swift */,
+				A10000000000000000000046 /* FirefoxAccessibilityAutomationTests.swift */,
 				A10000000000000000000037 /* FocuswardModelTests.swift */,
 				A10000000000000000000038 /* BundleResourcesTests.swift */,
 				A10000000000000000000020 /* DomainMatcherTests.swift */,
@@ -262,7 +274,9 @@
 				B10000000000000000000042 /* SharedControls.swift in Sources */,
 				B10000000000000000000006 /* FocuswardModel.swift in Sources */,
 				B10000000000000000000003 /* DomainMatcher.swift in Sources */,
-				B10000000000000000000005 /* SafariAutomation.swift in Sources */,
+				B10000000000000000000044 /* ScriptingDictionary.swift in Sources */,
+				B10000000000000000000047 /* BrowserAutomation.swift in Sources */,
+				B10000000000000000000048 /* FirefoxAccessibilityAutomation.swift in Sources */,
 				B10000000000000000000004 /* SessionStore.swift in Sources */,
 				B10000000000000000000011 /* FocusDuration.swift in Sources */,
 				B10000000000000000000016 /* DailyLimits.swift in Sources */,
@@ -273,7 +287,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B10000000000000000000034 /* SafariAutomationTests.swift in Sources */,
+				B10000000000000000000043 /* ScriptingDictionaryTests.swift in Sources */,
+				B10000000000000000000045 /* BrowserAutomationTests.swift in Sources */,
+				B10000000000000000000046 /* FirefoxAccessibilityAutomationTests.swift in Sources */,
 				B10000000000000000000037 /* FocuswardModelTests.swift in Sources */,
 				B10000000000000000000038 /* BundleResourcesTests.swift in Sources */,
 				B10000000000000000000009 /* DomainMatcherTests.swift in Sources */,

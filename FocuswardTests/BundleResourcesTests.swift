@@ -12,7 +12,7 @@ final class BundleResourcesTests: XCTestCase {
 
         XCTAssertNotNil(Bundle.main.url(forResource: "FocuswardLogo", withExtension: "png"))
         XCTAssertTrue(html.contains("<img src=\"FocuswardLogo.png\""))
-        XCTAssertTrue(html.contains("img-src 'self'"))
+        XCTAssertTrue(html.contains("img-src 'self' file:"))
     }
 
     func testShieldPageExplainsDailyLimitBreaks() throws {

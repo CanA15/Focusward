@@ -40,8 +40,8 @@ struct DailyLimitsView: View {
         let routinePrefixes = ["Added ", "Updated ", "Removed "]
         let routineExact: Set<String> = [
             "Inactive",
-            "Safari monitoring active",
-            "Starting Safari monitoring…"
+            "Browser monitoring active",
+            "Starting browser monitoring…"
         ]
         if routineExact.contains(message) || routinePrefixes.contains(where: { message.hasPrefix($0) }) || message.hasPrefix("Blocked ") {
             return nil

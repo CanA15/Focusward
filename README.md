@@ -1,6 +1,6 @@
 # Focusward
 
-Focusward is a free, local-only Safari website blocker for macOS. It adds deliberate friction between an impulse and a distracting website without a browser extension, server, account, or protected-system modification.
+Focusward is a free, local-only website blocker for macOS. It supports Safari, Google Chrome, Arc, and Firefox. It adds deliberate friction between an impulse and a distracting website without a browser extension, server, account, or protected-system modification.
 
 <p align="center">
   <picture>
@@ -11,7 +11,7 @@ Focusward is a free, local-only Safari website blocker for macOS. It adds delibe
 
 ## Features
 
-- Blocks configured Safari websites during timed sessions.
+- Blocks configured websites in Safari, Google Chrome, Arc, and Firefox during timed sessions.
 - Preset and custom session lengths up to 30 days.
 - Blocks Daily Limits websites all day. A break opens one website for a set length.
 - Gives each Daily Limits website a separate daily break time.
@@ -25,14 +25,14 @@ Focusward is a free, local-only Safari website blocker for macOS. It adds delibe
 
 ## Privacy
 
-Focusward has no backend, analytics, crash uploader, update checker, or networking implementation. Safari supplies complete tab URLs while protection is active, but Focusward extracts only the hostname in memory and does not persist or log browsing history, paths, or query parameters. See [Security and privacy notes](docs/SECURITY.md) for the complete boundary and known limitations.
+Focusward has no backend, analytics, crash uploader, update checker, or networking implementation. Running supported browsers supply tab URLs while protection is active, but Focusward extracts only the hostname in memory and does not persist or log browsing history, paths, or query parameters. See [Security and privacy notes](docs/SECURITY.md) for the complete boundary and known limitations.
 
 ## Install from source
 
 Requirements:
 
 - macOS 14 or later to run Focusward
-- Safari
+- Safari, Google Chrome, Arc, or Firefox
 - Xcode 26.5 to build from source (tested configuration)
 
 Clone or download this repository, quit Focusward if it is already running, and run:
@@ -47,17 +47,20 @@ To update, pull the latest source and run `./install.sh` again.
 
 Focusward does not quit during a focus session or while Daily Limits are on. Before you install or update, end the session and turn off Daily Limits.
 
-The first Safari interaction causes macOS to ask whether Focusward may control Safari. Choose **Allow**. If permission was previously denied, enable Focusward under **System Settings → Privacy & Security → Automation**.
+The first time Focusward checks Safari, Google Chrome, or Arc, macOS asks whether Focusward may control that browser. Choose **Allow**. If permission was denied, enable Focusward under **System Settings → Privacy & Security → Automation**.
+
+The first time Focusward checks Firefox, macOS asks for Accessibility permission because Firefox does not expose tabs through Apple Events. Enable Focusward under **System Settings → Privacy & Security → Accessibility**.
 
 ## Uninstall
 
-The repository is only the source used to build Focusward. You may delete it after installation, but doing so does not remove the installed app, its settings, or its Automation permission. You will need to clone it again to build future updates.
+The repository is only the source used to build Focusward. You may delete it after installation, but doing so does not remove the installed app, its settings, or its permissions. You will need to clone it again to build future updates.
 
-To uninstall Focusward, quit it and move `/Applications/Focusward.app` to the Trash. That is sufficient for a normal uninstall. To also erase its local settings and Safari Automation permission, run:
+To uninstall Focusward, quit it and move `/Applications/Focusward.app` to the Trash. That is sufficient for a normal uninstall. To also erase its local settings and Automation and Accessibility permissions, run:
 
 ```sh
 defaults delete app.focusward.local
 tccutil reset AppleEvents app.focusward.local
+tccutil reset Accessibility app.focusward.local
 ```
 
 ## Development and testing
@@ -79,7 +82,7 @@ Xcode's **Debug** and **Release** configurations are project settings and remain
 
 ## Enforcement limits
 
-Focusward is a deliberate-friction tool, not a tamper-proof security boundary. It is Safari-only and reacts shortly after top-level navigation begins. Force Quit, process termination, reboot, preference deletion, and system-clock changes remain recovery paths. See [the security notes](docs/SECURITY.md#enforcement-limits) for additional caveats.
+Focusward is a deliberate-friction tool, not a tamper-proof security boundary. It supports Safari, Google Chrome, Arc, and Firefox, and reacts shortly after top-level navigation begins. In Firefox, it monitors the active tab of each open window. Force Quit, process termination, reboot, preference deletion, and system-clock changes remain recovery paths. See [the security notes](docs/SECURITY.md#enforcement-limits) for additional caveats.
 
 ## License
 

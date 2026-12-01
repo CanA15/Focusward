@@ -34,7 +34,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Focusward reads Safari tab addresses and replaces distracting tabs during sessions you start.</string>
+	<string>Focusward reads browser tab addresses and replaces distracting tabs during sessions you start.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Focusward contributors.</string>
 	<key>NSPrincipalClass</key>

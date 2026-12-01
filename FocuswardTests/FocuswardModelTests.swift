@@ -3,56 +3,148 @@ import XCTest
 
 @MainActor
 final class FocuswardModelTests: XCTestCase {
-    func testSessionRedirectsOnlyTheBlockedTabs() async throws {
-        let safari = FakeSafari(urls: ["https://www.youtube.com/watch?v=1", "https://example.com/"])
-        let model = try makeModel(safari: safari)
+    func testSessionRedirectsOnlyTheBlockedTabsAcrossAllSupportedBrowsers() async throws {
+        let browsers = FakeBrowsers(tabs: [
+            BrowserTabSnapshot(
+                browser: .safari,
+                target: .windowTab(windowIndex: 1, tabIndex: 1),
+                url: "https://www.youtube.com/watch?v=1"
+            ),
+            BrowserTabSnapshot(
+                browser: .chrome,
+                target: .windowTab(windowIndex: 1, tabIndex: 1),
+                url: "https://reddit.com/r/swift"
+            ),
+            BrowserTabSnapshot(
+                browser: .arc,
+                target: .windowSpaceTab(windowIndex: 1, spaceIndex: 1, tabIndex: 1),
+                url: "https://m.youtube.com/"
+            ),
+            BrowserTabSnapshot(
+                browser: .firefox,
+                target: .firefoxWindow(processID: 42, windowIndex: 1),
+                url: "https://youtube.com/shorts/1"
+            ),
+            BrowserTabSnapshot(
+                browser: .chrome,
+                target: .windowTab(windowIndex: 1, tabIndex: 2),
+                url: "https://example.com/"
+            ),
+        ])
+        let model = try makeModel(browsers: browsers)
+        model.draftDomain = "youtube.com"
+        model.addDraftDomain()
+        model.draftDomain = "reddit.com"
+        model.addDraftDomain()
+        model.startSession()
+
+        await model.monitorBrowsers(at: Date())
+
+        let redirects = await browsers.redirects
+        XCTAssertEqual(redirects.map(\.browser), [.safari, .chrome, .arc, .firefox])
+        XCTAssertEqual(
+            redirects.map(\.tabURL),
+            [
+                "https://www.youtube.com/watch?v=1",
+                "https://reddit.com/r/swift",
+                "https://m.youtube.com/",
+                "https://youtube.com/shorts/1",
+            ]
+        )
+        XCTAssertTrue(try XCTUnwrap(redirects.first?.destination.fragment).contains("mode=session"))
+        XCTAssertEqual(model.redirectedTabCount, 4)
+        XCTAssertEqual(model.automationMessage, "Blocked 4 browser tabs")
+    }
+
+    func testScanErrorInOneBrowserDoesNotStopRedirectsInOtherBrowsers() async throws {
+        let permissionError = "Permission was denied. Allow Focusward to control Google Chrome in Privacy & Security → Automation."
+        let browsers = FakeBrowsers(
+            tabs: [
+                BrowserTabSnapshot(
+                    browser: .safari,
+                    target: .windowTab(windowIndex: 1, tabIndex: 1),
+                    url: "https://youtube.com/"
+                ),
+            ],
+            scanErrors: [permissionError]
+        )
+        let model = try makeModel(browsers: browsers)
         model.draftDomain = "youtube.com"
         model.addDraftDomain()
         model.startSession()
 
-        await model.monitorSafari(at: Date())
+        await model.monitorBrowsers(at: Date())
 
-        let redirects = await safari.redirects
-        XCTAssertEqual(redirects.map(\.tabURL), ["https://www.youtube.com/watch?v=1"])
-        XCTAssertTrue(try XCTUnwrap(redirects.first?.destination.fragment).contains("mode=session"))
+        let redirects = await browsers.redirects
+        XCTAssertEqual(redirects.map(\.browser), [.safari])
         XCTAssertEqual(model.redirectedTabCount, 1)
-        XCTAssertEqual(model.automationMessage, "Blocked 1 Safari tab")
+        XCTAssertEqual(model.automationMessage, permissionError)
+    }
+
+    func testRedirectErrorInOneBrowserDoesNotStopRedirectsInOtherBrowsers() async throws {
+        let browsers = FakeBrowsers(
+            tabs: [
+                BrowserTabSnapshot(
+                    browser: .arc,
+                    target: .windowSpaceTab(windowIndex: 1, spaceIndex: 1, tabIndex: 1),
+                    url: "https://youtube.com/1"
+                ),
+                BrowserTabSnapshot(
+                    browser: .firefox,
+                    target: .firefoxWindow(processID: 42, windowIndex: 1),
+                    url: "https://youtube.com/2"
+                ),
+            ],
+            failingRedirectBrowsers: [.arc]
+        )
+        let model = try makeModel(browsers: browsers)
+        model.draftDomain = "youtube.com"
+        model.addDraftDomain()
+        model.startSession()
+
+        await model.monitorBrowsers(at: Date())
+
+        let redirects = await browsers.redirects
+        XCTAssertEqual(redirects.map(\.browser), [.firefox])
+        XCTAssertEqual(model.redirectedTabCount, 1)
+        XCTAssertEqual(model.automationMessage, "Arc automation failed: Redirect failed")
     }
 
     func testDailyLimitsRedirectTheBlockedTabs() async throws {
-        let safari = FakeSafari(urls: ["https://m.youtube.com/", "https://example.com/"])
-        let model = try makeModel(safari: safari)
+        let browsers = FakeBrowsers(urls: ["https://m.youtube.com/", "https://example.com/"])
+        let model = try makeModel(browsers: browsers)
         model.dailyDraftDomain = "youtube.com"
         model.addDailyDraftSite()
         model.setDailyLimitsActive(true)
 
-        await model.monitorSafari(at: Date())
+        await model.monitorBrowsers(at: Date())
 
-        let redirects = await safari.redirects
+        let redirects = await browsers.redirects
         XCTAssertEqual(redirects.map(\.tabURL), ["https://m.youtube.com/"])
         XCTAssertTrue(try XCTUnwrap(redirects.first?.destination.fragment).contains("mode=daily"))
         XCTAssertEqual(model.dailyRedirectedTabCount, 1)
+        XCTAssertEqual(model.dailyLimitsMessage, "Blocked 1 browser tab")
     }
 
     func testEndingTheSessionDuringAScanStopsTheRemainingRedirects() async throws {
-        let safari = FakeSafari(urls: ["https://youtube.com/1", "https://youtube.com/2"])
-        let model = try makeModel(safari: safari)
+        let browsers = FakeBrowsers(urls: ["https://youtube.com/1", "https://youtube.com/2"])
+        let model = try makeModel(browsers: browsers)
         model.draftDomain = "youtube.com"
         model.addDraftDomain()
         model.startSession()
-        await safari.setOnRedirect { model.endSessionEarly() }
+        await browsers.setOnRedirect { model.endSessionEarly() }
 
-        await model.monitorSafari(at: Date())
+        await model.monitorBrowsers(at: Date())
 
-        let redirects = await safari.redirects
+        let redirects = await browsers.redirects
         XCTAssertEqual(redirects.map(\.tabURL), ["https://youtube.com/1"])
         XCTAssertFalse(model.isSessionActive)
         XCTAssertEqual(model.automationMessage, "Session ended early")
     }
 
     func testAWebsiteAddedDuringASessionIsBlockedAndEndsItsBreak() async throws {
-        let safari = FakeSafari(urls: ["https://youtube.com/", "https://reddit.com/"])
-        let model = try makeModel(safari: safari)
+        let browsers = FakeBrowsers(urls: ["https://youtube.com/", "https://reddit.com/"])
+        let model = try makeModel(browsers: browsers)
         model.dailyDraftDomain = "youtube.com"
         model.addDailyDraftSite()
         model.setDailyLimitsActive(true)
@@ -63,18 +155,18 @@ final class FocuswardModelTests: XCTestCase {
 
         model.draftDomain = "youtube.com"
         model.addDraftDomain()
-        await model.monitorSafari(at: Date())
+        await model.monitorBrowsers(at: Date())
 
         XCTAssertEqual(model.domains, ["reddit.com", "youtube.com"])
         XCTAssertNil(model.dailyLimits.site(for: "youtube.com")?.activeBreak)
-        let redirects = await safari.redirects
+        let redirects = await browsers.redirects
         XCTAssertEqual(redirects.map(\.tabURL), ["https://youtube.com/", "https://reddit.com/"])
         XCTAssertEqual(model.redirectedTabCount, 2)
     }
 
     func testReportsTheWholeSecondsLeftInTheSession() throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
-        let model = try makeModel(safari: FakeSafari(urls: []), now: { start })
+        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { start })
         XCTAssertEqual(model.sessionSecondsLeft(at: start), 0)
 
         model.draftDomain = "youtube.com"
@@ -90,7 +182,7 @@ final class FocuswardModelTests: XCTestCase {
     func testReportsSessionProgressFromStartToEnd() throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
         let store = try makeStore()
-        let model = makeModel(safari: FakeSafari(urls: []), store: store, now: { start })
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { start })
         XCTAssertNil(model.sessionProgress(at: start))
 
         model.draftDomain = "youtube.com"
@@ -105,7 +197,7 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(model.sessionProgress(at: end.addingTimeInterval(60)) ?? -1, 1, accuracy: 0.001)
 
         let midpoint = start.addingTimeInterval(30 * 60)
-        let restored = makeModel(safari: FakeSafari(urls: []), store: store, now: { midpoint })
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { midpoint })
         XCTAssertEqual(restored.sessionStart, start)
         XCTAssertEqual(restored.sessionProgress(at: midpoint) ?? -1, 0.5, accuracy: 0.001)
 
@@ -115,13 +207,13 @@ final class FocuswardModelTests: XCTestCase {
 
         let legacyStore = try makeStore()
         legacyStore.sessionEnd = end
-        let legacyModel = makeModel(safari: FakeSafari(urls: []), store: legacyStore, now: { midpoint })
+        let legacyModel = makeModel(browsers: FakeBrowsers(urls: []), store: legacyStore, now: { midpoint })
         XCTAssertNil(legacyModel.sessionProgress(at: midpoint))
     }
 
     func testSavesAndClampsCustomDurationSelection() throws {
         let store = try makeStore()
-        let model = makeModel(safari: FakeSafari(urls: []), store: store)
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: store)
 
         model.selectDuration(.custom)
         model.setCustomHours(FocusDuration.maximumHours + 10)
@@ -134,7 +226,7 @@ final class FocuswardModelTests: XCTestCase {
 
         model.setCustomHours(3)
         model.setCustomMinutes(20)
-        let restored = makeModel(safari: FakeSafari(urls: []), store: store)
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store)
         XCTAssertTrue(restored.usesCustomDuration)
         XCTAssertEqual(restored.customHours, 3)
         XCTAssertEqual(restored.customMinutes, 20)
@@ -142,7 +234,7 @@ final class FocuswardModelTests: XCTestCase {
 
     func testTheSessionMessageHasPriorityInTheProtectionStatus() async throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
-        let model = try makeModel(safari: FakeSafari(urls: ["https://reddit.com/"]), now: { start })
+        let model = try makeModel(browsers: FakeBrowsers(urls: ["https://reddit.com/"]), now: { start })
         model.draftDomain = "reddit.com"
         model.addDraftDomain()
         model.dailyDraftDomain = "youtube.com"
@@ -150,18 +242,18 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(model.protectionStatusMessage, "Ready")
 
         model.setDailyLimitsActive(true)
-        XCTAssertEqual(model.protectionStatusMessage, "Starting Safari monitoring…")
+        XCTAssertEqual(model.protectionStatusMessage, "Starting browser monitoring…")
 
         model.startSession()
-        await model.monitorSafari(at: start)
-        XCTAssertEqual(model.dailyLimitsMessage, "Safari monitoring active")
-        XCTAssertEqual(model.protectionStatusMessage, "Blocked 1 Safari tab")
+        await model.monitorBrowsers(at: start)
+        XCTAssertEqual(model.dailyLimitsMessage, "Browser monitoring active")
+        XCTAssertEqual(model.protectionStatusMessage, "Blocked 1 browser tab")
     }
 
     func testDailyShieldUsesTheMonitoredDateForSessionOverlap() async throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
-        let safari = FakeSafari(urls: ["https://www.youtube.com/"])
-        let model = try makeModel(safari: safari, now: { start })
+        let browsers = FakeBrowsers(urls: ["https://www.youtube.com/"])
+        let model = try makeModel(browsers: browsers, now: { start })
         model.draftDomain = "m.youtube.com"
         model.addDraftDomain()
         model.dailyDraftDomain = "youtube.com"
@@ -170,17 +262,17 @@ final class FocuswardModelTests: XCTestCase {
         model.setDailyLimitsActive(true)
         model.startSession()
 
-        await model.monitorSafari(at: start.addingTimeInterval(10 * 60))
-        let duringSession = await safari.redirects.last
+        await model.monitorBrowsers(at: start.addingTimeInterval(10 * 60))
+        let duringSession = await browsers.redirects.last
         XCTAssertTrue(try XCTUnwrap(duringSession?.destination.fragment).contains("session=1"))
 
-        await model.monitorSafari(at: start.addingTimeInterval(30 * 60))
-        let afterSession = await safari.redirects.last
+        await model.monitorBrowsers(at: start.addingTimeInterval(30 * 60))
+        let afterSession = await browsers.redirects.last
         XCTAssertFalse(try XCTUnwrap(afterSession?.destination.fragment).contains("session=1"))
     }
 
     func testIgnoresRequestsThatTheControlsDoNotAllow() throws {
-        let model = try makeModel(safari: FakeSafari(urls: []))
+        let model = try makeModel(browsers: FakeBrowsers(urls: []))
 
         model.draftDomain = "not a domain"
         model.addDraftDomain()
@@ -200,7 +292,7 @@ final class FocuswardModelTests: XCTestCase {
         let unreadable = Data("not a property list".utf8)
         defaults.set(unreadable, forKey: "dailyLimits")
 
-        let model = makeModel(safari: FakeSafari(urls: []), store: SessionStore(defaults: defaults))
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: SessionStore(defaults: defaults))
         XCTAssertEqual(model.dailyLimitsMessage, "Focusward could not read the saved Daily Limits. It kept a copy of the data.")
 
         model.dailyDraftDomain = "youtube.com"
@@ -220,7 +312,7 @@ final class FocuswardModelTests: XCTestCase {
         try store.saveDailyLimits(limits)
 
         let relaunch = breakStart.addingTimeInterval(30 * 60)
-        _ = makeModel(safari: FakeSafari(urls: []), store: store, now: { relaunch })
+        _ = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { relaunch })
 
         XCTAssertNil(try store.loadDailyLimits()?.site(for: "youtube.com")?.activeBreak)
     }
@@ -228,30 +320,35 @@ final class FocuswardModelTests: XCTestCase {
     func testSavesABreakThatEndsDuringMonitoring() async throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
         let store = try makeStore()
-        let model = makeModel(safari: FakeSafari(urls: []), store: store, now: { start })
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { start })
         model.dailyDraftDomain = "youtube.com"
         model.addDailyDraftSite()
         model.setDailyLimitsActive(true)
         try model.startDailyBreak(for: "youtube.com", minutes: 5)
 
-        await model.monitorSafari(at: start.addingTimeInterval(6 * 60))
+        await model.monitorBrowsers(at: start.addingTimeInterval(6 * 60))
 
         XCTAssertNil(try store.loadDailyLimits()?.site(for: "youtube.com")?.activeBreak)
     }
 
     private func makeModel(
-        safari: FakeSafari,
+        browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }
     ) throws -> FocuswardModel {
-        try makeModel(safari: safari, store: makeStore(), now: now)
+        try makeModel(browsers: browsers, store: makeStore(), now: now)
     }
 
     private func makeModel(
-        safari: FakeSafari,
+        browsers: FakeBrowsers,
         store: SessionStore,
         now: @escaping () -> Date = { Date() }
     ) -> FocuswardModel {
-        FocuswardModel(store: store, safari: safari, monitorsSafariAutomatically: false, now: now)
+        FocuswardModel(
+            store: store,
+            browserAutomation: browsers,
+            monitorsBrowsersAutomatically: false,
+            now: now
+        )
     }
 
     private func makeStore() throws -> SessionStore {
@@ -265,32 +362,54 @@ final class FocuswardModelTests: XCTestCase {
     }
 }
 
-private actor FakeSafari: SafariTabAutomation {
+private actor FakeBrowsers: BrowserTabAutomation {
     struct Redirect: Sendable {
+        let browser: SupportedBrowser
         let tabURL: String
         let destination: URL
     }
 
-    private let openTabs: [SafariTabSnapshot]
+    private let openTabs: [BrowserTabSnapshot]
+    private let scanErrors: [String]
+    private let failingRedirectBrowsers: Set<SupportedBrowser>
     private(set) var redirects: [Redirect] = []
     private var onRedirect: (@MainActor @Sendable () -> Void)?
 
-    init(urls: [String]) {
-        openTabs = urls.enumerated().map { index, url in
-            SafariTabSnapshot(windowIndex: 1, tabIndex: index + 1, url: url)
-        }
+    init(
+        tabs: [BrowserTabSnapshot],
+        scanErrors: [String] = [],
+        failingRedirectBrowsers: Set<SupportedBrowser> = []
+    ) {
+        self.openTabs = tabs
+        self.scanErrors = scanErrors
+        self.failingRedirectBrowsers = failingRedirectBrowsers
     }
 
-    func tabs() -> [SafariTabSnapshot] {
-        openTabs
+    init(urls: [String]) {
+        self.openTabs = urls.enumerated().map { index, url in
+            BrowserTabSnapshot(
+                browser: .safari,
+                target: .windowTab(windowIndex: 1, tabIndex: index + 1),
+                url: url
+            )
+        }
+        self.scanErrors = []
+        self.failingRedirectBrowsers = []
+    }
+
+    func scan() -> BrowserScanResult {
+        BrowserScanResult(tabs: openTabs, errors: scanErrors)
     }
 
     func setOnRedirect(_ action: @escaping @MainActor @Sendable () -> Void) {
         onRedirect = action
     }
 
-    func redirect(_ tab: SafariTabSnapshot, to destination: URL) async -> Bool {
-        redirects.append(Redirect(tabURL: tab.url, destination: destination))
+    func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool {
+        if failingRedirectBrowsers.contains(tab.browser) {
+            throw BrowserAutomationError.execution(browser: tab.browser, message: "Redirect failed")
+        }
+        redirects.append(Redirect(browser: tab.browser, tabURL: tab.url, destination: destination))
         await onRedirect?()
         return true
     }

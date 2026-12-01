@@ -41,16 +41,16 @@ final class FocuswardModel {
     private(set) var dailyRedirectedTabCount = 0
 
     private let store: SessionStore
-    private let safari: any SafariTabAutomation
-    private let monitorsSafariAutomatically: Bool
+    private let browserAutomation: any BrowserTabAutomation
+    private let monitorsBrowsersAutomatically: Bool
     private let now: () -> Date
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
 
     // Tests turn off the automatic monitor and pass controlled dates.
     init(
         store: SessionStore = SessionStore(),
-        safari: any SafariTabAutomation = SafariAutomation(),
-        monitorsSafariAutomatically: Bool = true,
+        browserAutomation: any BrowserTabAutomation = BrowserAutomation(),
+        monitorsBrowsersAutomatically: Bool = true,
         now: @escaping () -> Date = { Date() }
     ) {
         let currentDate = now()
@@ -62,7 +62,7 @@ final class FocuswardModel {
             initialDailyLimitsMessage = "Focusward could not read the saved Daily Limits. It kept a copy of the data."
         }
         if restoredDailyLimits.isActive {
-            initialDailyLimitsMessage = "Safari monitoring active"
+            initialDailyLimitsMessage = "Browser monitoring active"
         }
 
         let preferredDuration = store.preferredDurationMinutes
@@ -88,8 +88,8 @@ final class FocuswardModel {
         }
 
         self.store = store
-        self.safari = safari
-        self.monitorsSafariAutomatically = monitorsSafariAutomatically
+        self.browserAutomation = browserAutomation
+        self.monitorsBrowsersAutomatically = monitorsBrowsersAutomatically
         self.now = now
         self.domains = store.domains
         self.durationOption = initialDurationOption
@@ -201,7 +201,7 @@ final class FocuswardModel {
         sessionStart = start
         sessionEnd = end
         redirectedTabCount = 0
-        automationMessage = "Starting Safari monitoring…"
+        automationMessage = "Starting browser monitoring…"
         store.sessionStart = start
         store.sessionEnd = end
         endDailyBreaksBlockedBySession()
@@ -255,7 +255,7 @@ final class FocuswardModel {
 
         dailyLimits.setActive(active, at: now())
         dailyRedirectedTabCount = 0
-        dailyLimitsMessage = active ? "Starting Safari monitoring…" : "Inactive"
+        dailyLimitsMessage = active ? "Starting browser monitoring…" : "Inactive"
         persistDailyLimits()
         updateMonitor()
     }
@@ -316,42 +316,47 @@ final class FocuswardModel {
             monitorTask = nil
             return
         }
-        guard monitorsSafariAutomatically, monitorTask == nil else { return }
+        guard monitorsBrowsersAutomatically, monitorTask == nil else { return }
 
         monitorTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                await self.monitorSafari(at: self.now())
+                await self.monitorBrowsers(at: self.now())
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
     }
 
-    func monitorSafari(at date: Date) async {
+    func monitorBrowsers(at date: Date) async {
         if let end = sessionEnd, end <= date {
             finishSession(message: "Session complete")
         }
         guard sessionEnd != nil || dailyLimits.isActive else { return }
         refreshDailyLimits(at: date)
 
-        // The session or Daily Limits can end while Safari answers. Each step reads the current state.
-        do {
-            let snapshots = try await safari.tabs()
-            var sessionRedirects = 0
-            var dailyRedirects = 0
+        // The session or Daily Limits can end while browsers answer. Each step reads the current state.
+        let scan = await browserAutomation.scan()
+        var errors = scan.errors
+        var sessionRedirects = 0
+        var dailyRedirects = 0
 
-            for snapshot in snapshots {
-                guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
+        for snapshot in scan.tabs {
+            guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
 
-                if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
+            if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
+                do {
                     let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
-                    if try await safari.redirect(snapshot, to: destination) {
+                    if try await browserAutomation.redirect(snapshot, to: destination) {
                         sessionRedirects += 1
                     }
-                } else if
-                    let site = dailyLimits.blockingSite(for: hostname),
-                    let reset = dailyLimits.nextReset()
-                {
+                } catch {
+                    errors.append(error.localizedDescription)
+                }
+            } else if
+                let site = dailyLimits.blockingSite(for: hostname),
+                let reset = dailyLimits.nextReset()
+            {
+                do {
                     let destination = try shieldURL(
                         blockEnd: reset,
                         hostname: hostname,
@@ -359,30 +364,33 @@ final class FocuswardModel {
                         breakMinutesLeft: site.remainingMinutes,
                         isBreakBlockedBySession: isBlockedBySession(site.domain, at: date)
                     )
-                    if try await safari.redirect(snapshot, to: destination) {
+                    if try await browserAutomation.redirect(snapshot, to: destination) {
                         dailyRedirects += 1
                     }
+                } catch {
+                    errors.append(error.localizedDescription)
                 }
             }
+        }
 
-            if sessionEnd != nil {
-                redirectedTabCount += sessionRedirects
+        if sessionEnd != nil {
+            redirectedTabCount += sessionRedirects
+            if let firstError = errors.first {
+                automationMessage = firstError
+            } else {
                 automationMessage = sessionRedirects > 0
                     ? blockedTabsMessage(count: sessionRedirects)
-                    : "Safari monitoring active"
+                    : "Browser monitoring active"
             }
-            if dailyLimits.isActive {
-                dailyRedirectedTabCount += dailyRedirects
+        }
+        if dailyLimits.isActive {
+            dailyRedirectedTabCount += dailyRedirects
+            if let firstError = errors.first {
+                dailyLimitsMessage = firstError
+            } else {
                 dailyLimitsMessage = dailyRedirects > 0
                     ? blockedTabsMessage(count: dailyRedirects)
-                    : "Safari monitoring active"
-            }
-        } catch {
-            if sessionEnd != nil {
-                automationMessage = error.localizedDescription
-            }
-            if dailyLimits.isActive {
-                dailyLimitsMessage = error.localizedDescription
+                    : "Browser monitoring active"
             }
         }
     }
@@ -414,7 +422,7 @@ final class FocuswardModel {
     }
 
     private func blockedTabsMessage(count: Int) -> String {
-        "Blocked \(count) Safari tab\(count == 1 ? "" : "s")"
+        "Blocked \(count) browser tab\(count == 1 ? "" : "s")"
     }
 
     private func finishSession(message: String) {
