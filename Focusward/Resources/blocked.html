@@ -227,11 +227,14 @@
       return `${pad(minutes)}:${pad(seconds)}`;
     }
 
+    let timerInterval = null;
+
     function updateTimer() {
-      if (hasBreakTime) return;
       const remaining = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       timer.textContent = formatRemaining(remaining);
       if (remaining === 0) {
+        clearInterval(timerInterval);
+        timerInterval = null;
         card.classList.add("finished");
         status.textContent = mode === "daily" ? "Break time reset" : "Session finished";
         message.textContent = mode === "daily"
@@ -240,8 +243,12 @@
       }
     }
 
-    updateTimer();
-    setInterval(updateTimer, 1000);
+    if (!hasBreakTime) {
+      updateTimer();
+      if (!card.classList.contains("finished")) {
+        timerInterval = setInterval(updateTimer, 1000);
+      }
+    }
   </script>
 </body>
 </html>
