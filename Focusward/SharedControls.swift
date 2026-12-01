@@ -1,7 +1,85 @@
 import AppKit
 import SwiftUI
 
-// The layout follows a macOS alert: the app icon, a title, a message, and full-width buttons.
+enum FocuswardPalette {
+    static let canvas = adaptiveColor(light: (0.949, 0.949, 0.949, 1), dark: (0.067, 0.067, 0.067, 1))
+    static let sidebar = adaptiveColor(light: (0.918, 0.918, 0.918, 1), dark: (0.043, 0.043, 0.043, 1))
+    static let ink = adaptiveColor(light: (0.004, 0.004, 0.004, 1), dark: (0.949, 0.949, 0.949, 1))
+    static let muted = adaptiveColor(light: (0.420, 0.420, 0.420, 1), dark: (0.541, 0.541, 0.541, 1))
+    static let faint = adaptiveColor(light: (0.004, 0.004, 0.004, 0.34), dark: (0.949, 0.949, 0.949, 0.32))
+    static let rule = adaptiveColor(light: (0.004, 0.004, 0.004, 0.11), dark: (0.949, 0.949, 0.949, 0.12))
+    static let track = adaptiveColor(light: (0.004, 0.004, 0.004, 0.12), dark: (0.949, 0.949, 0.949, 0.14))
+    static let buttonBackground = adaptiveColor(light: (0.004, 0.004, 0.004, 1), dark: (0.949, 0.949, 0.949, 1))
+    static let buttonForeground = adaptiveColor(light: (0.949, 0.949, 0.949, 1), dark: (0.043, 0.043, 0.043, 1))
+    static let activeDot = adaptiveColor(light: (0.082, 0.502, 0.239, 1), dark: (0.188, 0.820, 0.345, 1))
+    static let danger = adaptiveColor(light: (0.725, 0.110, 0.110, 1), dark: (1.000, 0.271, 0.227, 1))
+
+    private static func adaptiveColor(
+        light: (CGFloat, CGFloat, CGFloat, CGFloat),
+        dark: (CGFloat, CGFloat, CGFloat, CGFloat)
+    ) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = isDark ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
+        })
+    }
+}
+
+struct HairlineRule: View {
+    var body: some View {
+        Rectangle()
+            .fill(FocuswardPalette.rule)
+            .frame(height: 1)
+    }
+}
+
+struct HairlineProgressBar: View {
+    let progress: Double
+    var fill: Color = FocuswardPalette.ink
+    var height: CGFloat = 1.5
+
+    var body: some View {
+        GeometryReader { proxy in
+            let clamped = min(max(progress, 0), 1)
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(FocuswardPalette.track)
+                Rectangle()
+                    .fill(fill)
+                    .frame(width: proxy.size.width * clamped)
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+struct MinimalToggleStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            Capsule()
+                .fill(configuration.isOn ? FocuswardPalette.ink : FocuswardPalette.track)
+                .frame(width: 34, height: 20)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(configuration.isOn ? FocuswardPalette.canvas : FocuswardPalette.muted)
+                        .frame(width: 16, height: 16)
+                        .padding(2)
+                }
+                .animation(.snappy(duration: 0.2), value: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityLabel(configuration.isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 struct ConfirmHoldAlertSheet<Message: View>: View {
     private enum Step {
         case confirm
@@ -34,65 +112,69 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 64, height: 64)
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 0) {
             Text(step == .confirm ? confirmTitle : holdTitle)
-                .font(.headline)
-                .padding(.top, 12)
+                .font(.system(size: 18, weight: .medium))
+                .tracking(-0.3)
+                .foregroundStyle(FocuswardPalette.ink)
             message()
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.top, 6)
+                .font(.system(size: 13))
+                .foregroundStyle(FocuswardPalette.muted)
+                .padding(.top, 8)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HairlineRule()
+                .padding(.vertical, 20)
+
             actions
-                .padding(.top, 18)
         }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 20)
-        .padding(.top, 24)
-        .padding(.bottom, 18)
-        .frame(width: 320)
+        .padding(24)
+        .frame(width: 360)
+        .background(FocuswardPalette.canvas)
     }
 
     @ViewBuilder
     private var actions: some View {
         switch step {
         case .confirm:
-            HStack(spacing: 8) {
-                Button(role: .cancel) { dismiss() } label: {
-                    Text(cancelTitle)
-                        .frame(maxWidth: .infinity)
-                }
-                .keyboardShortcut(.cancelAction)
+            HStack {
+                Button(cancelTitle, role: .cancel) { dismiss() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(FocuswardPalette.muted)
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
                 Button {
                     step = .hold
                 } label: {
                     Text("Continue")
-                        .frame(maxWidth: .infinity)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(FocuswardPalette.buttonForeground)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
+                        .background(FocuswardPalette.buttonBackground, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
             }
-            .controlSize(.large)
         case .hold:
-            VStack(spacing: 0) {
-                HoldToConfirmButton(title: holdButtonTitle, tint: .red) {
+            VStack(alignment: .leading, spacing: 12) {
+                HoldToConfirmButton(title: holdButtonTitle, tint: FocuswardPalette.danger) {
                     onConfirm()
                     dismiss()
                 }
                 Text(HoldToConfirmButton.instruction)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.top, 8)
-                Button(role: .cancel) { dismiss() } label: {
-                    Text(cancelTitle)
-                        .frame(maxWidth: .infinity)
+                    .font(.system(size: 12))
+                    .foregroundStyle(FocuswardPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    Button(cancelTitle, role: .cancel) { dismiss() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 13))
+                        .foregroundStyle(FocuswardPalette.muted)
+                        .keyboardShortcut(.cancelAction)
                 }
-                .keyboardShortcut(.cancelAction)
-                .controlSize(.large)
-                .padding(.top, 14)
+                .padding(.top, 4)
             }
         }
     }
@@ -105,28 +187,30 @@ struct HoldToConfirmButton: View {
 
     let title: String
     let tint: Color
+    var foreground: Color = .white
     let action: () -> Void
     @State private var pressStart: Date?
 
-    init(title: String, tint: Color, action: @escaping () -> Void) {
+    init(title: String, tint: Color, foreground: Color = .white, action: @escaping () -> Void) {
         self.title = title
         self.tint = tint
+        self.foreground = foreground
         self.action = action
     }
 
     var body: some View {
         Text(title)
-            .font(.body.weight(.semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(foreground)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .padding(.vertical, 9)
             .overlay(alignment: .trailing) {
                 if let pressStart {
                     TimelineView(.periodic(from: pressStart, by: 0.1)) { context in
                         Text("\(secondsLeft(since: pressStart, at: context.date)) s")
-                            .font(.body.weight(.semibold))
+                            .font(.system(size: 12, weight: .medium))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(foreground.opacity(0.8))
                     }
                     .padding(.trailing, 14)
                 }
@@ -136,7 +220,7 @@ struct HoldToConfirmButton: View {
                     .fill(tint)
                     .overlay(alignment: .leading) {
                         Capsule()
-                            .fill(.black.opacity(0.3))
+                            .fill(.black.opacity(0.28))
                             .scaleEffect(x: pressStart == nil ? 0 : 1, anchor: .leading)
                             // Only the fill animates. Text changes at once.
                             .animation(
@@ -167,7 +251,6 @@ struct WebsiteRow: View {
     let domain: String
     let isLocked: Bool
     let onRemove: () -> Void
-    @State private var isHovered = false
 
     init(domain: String, isLocked: Bool, onRemove: @escaping () -> Void) {
         self.domain = domain
@@ -176,48 +259,28 @@ struct WebsiteRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            WebsiteTileView(domain: domain)
+        HStack(spacing: 12) {
             Text(domain)
+                .font(.system(size: 13))
+                .tracking(-0.2)
+                .foregroundStyle(FocuswardPalette.ink)
                 .textSelection(.enabled)
             Spacer()
             if isLocked {
-                Image(systemName: "lock.fill")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityLabel("Locked")
+                Text("Locked")
+                    .font(.system(size: 12))
+                    .foregroundStyle(FocuswardPalette.faint)
             } else {
-                // The button stays in the layout and in the accessibility tree when it is hidden.
                 RemoveButton(domain: domain, action: onRemove)
-                    .opacity(isHovered ? 1 : 0)
             }
         }
+        .padding(.vertical, 9)
         .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
         .contextMenu {
             if !isLocked {
                 Button("Remove \(domain)", role: .destructive, action: onRemove)
             }
         }
-    }
-}
-
-struct WebsiteTileView: View {
-    private static let colors: [Color] = [.pink, .orange, .gray, .red, .cyan, .indigo, .green, .purple]
-
-    let domain: String
-    var size: CGFloat = 24
-
-    var body: some View {
-        Text(WebsiteTile.letter(for: domain))
-            .font(.system(size: size / 2, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(
-                Self.colors[WebsiteTile.colorIndex(for: domain) % Self.colors.count].gradient,
-                in: RoundedRectangle(cornerRadius: size / 4, style: .continuous)
-            )
-            .accessibilityHidden(true)
     }
 }
 
@@ -232,27 +295,24 @@ struct AddWebsiteRow<Accessory: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "plus")
-                .font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.tint)
-                .frame(width: 24, height: 24)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(.tertiary, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                }
-                .accessibilityHidden(true)
+        HStack(spacing: 12) {
             TextField(accessibilityLabel, text: $text, prompt: Text("Add a website, such as youtube.com"))
+                .font(.system(size: 13))
+                .tracking(-0.2)
+                .foregroundStyle(FocuswardPalette.ink)
                 .textFieldStyle(.plain)
                 .labelsHidden()
                 .onSubmit {
                     if canAdd { onAdd() }
                 }
             accessory
-            Button("Add", action: onAdd)
-                .buttonBorderShape(.capsule)
+            Button("Add →", action: onAdd)
+                .buttonStyle(.plain)
+                .font(.system(size: 12, weight: canAdd ? .medium : .regular))
+                .foregroundStyle(canAdd ? FocuswardPalette.ink : FocuswardPalette.faint)
                 .disabled(!canAdd)
         }
+        .padding(.vertical, 9)
     }
 }
 
@@ -274,10 +334,13 @@ struct RemoveButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(isHovered ? Color.secondary : Color.secondary.opacity(0.5))
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(isHovered ? FocuswardPalette.ink : FocuswardPalette.faint)
+                .frame(width: 20, height: 20)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .accessibilityLabel("Remove \(domain)")
         .help("Remove \(domain)")
@@ -306,19 +369,25 @@ struct NumberStepper: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             TextField(title, value: valueBinding, format: .number)
                 .labelsHidden()
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13).monospacedDigit())
+                .foregroundStyle(FocuswardPalette.ink)
                 .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 52)
+                .frame(width: 36)
+                .padding(.bottom, 1)
+                .overlay(alignment: .bottom) { HairlineRule() }
             Text(unit)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12))
+                .foregroundStyle(FocuswardPalette.muted)
             Stepper(title, value: valueBinding, in: range, step: step)
                 .labelsHidden()
+                .controlSize(.small)
         }
         .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -345,6 +414,10 @@ func endText(for end: Date) -> String {
     Calendar.current.isDateInToday(end)
         ? "Ends at \(end.formatted(date: .omitted, time: .shortened))"
         : "Ends \(end.formatted(date: .abbreviated, time: .shortened))"
+}
+
+func shortTimeText(for date: Date) -> String {
+    date.formatted(date: .omitted, time: .shortened)
 }
 
 func countText(_ count: Int, singular: String) -> String {

@@ -30,6 +30,7 @@ final class FocuswardModel {
     var draftDomain = ""
     private(set) var durationOption: DurationOption
     private(set) var customDurationMinutes: Int
+    private(set) var sessionStart: Date?
     private(set) var sessionEnd: Date?
     private(set) var automationMessage = "Ready"
     private(set) var redirectedTabCount = 0
@@ -75,11 +76,14 @@ final class FocuswardModel {
             initialCustomDurationMinutes = min(max(preferredDuration, 0), FocusDuration.maximumMinutes)
         }
 
+        let initialSessionStart: Date?
         let initialSessionEnd: Date?
         if let storedEnd = store.sessionEnd, storedEnd > currentDate {
+            initialSessionStart = store.sessionStart
             initialSessionEnd = storedEnd
         } else {
             store.clearSession()
+            initialSessionStart = nil
             initialSessionEnd = nil
         }
 
@@ -90,6 +94,7 @@ final class FocuswardModel {
         self.domains = store.domains
         self.durationOption = initialDurationOption
         self.customDurationMinutes = initialCustomDurationMinutes
+        self.sessionStart = initialSessionStart
         self.sessionEnd = initialSessionEnd
         self.dailyLimits = restoredDailyLimits
         self.dailyLimitsMessage = initialDailyLimitsMessage
@@ -143,6 +148,13 @@ final class FocuswardModel {
         return max(0, Int(sessionEnd.timeIntervalSince(date)))
     }
 
+    func sessionProgress(at date: Date) -> Double? {
+        guard let sessionStart, let sessionEnd else { return nil }
+        let total = sessionEnd.timeIntervalSince(sessionStart)
+        guard total > 0 else { return nil }
+        return min(max(date.timeIntervalSince(sessionStart) / total, 0), 1)
+    }
+
     func addDraftDomain() {
         guard let normalized = DomainMatcher.normalizeRule(draftDomain) else { return }
 
@@ -184,10 +196,13 @@ final class FocuswardModel {
     func startSession() {
         guard canStartSession else { return }
 
-        let end = now().addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))
+        let start = now()
+        let end = start.addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))
+        sessionStart = start
         sessionEnd = end
         redirectedTabCount = 0
         automationMessage = "Starting Safari monitoring…"
+        store.sessionStart = start
         store.sessionEnd = end
         endDailyBreaksBlockedBySession()
         updateMonitor()
@@ -403,6 +418,7 @@ final class FocuswardModel {
     }
 
     private func finishSession(message: String) {
+        sessionStart = nil
         sessionEnd = nil
         store.clearSession()
         automationMessage = message

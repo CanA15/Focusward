@@ -87,6 +87,38 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(model.sessionSecondsLeft(at: end.addingTimeInterval(10)), 0)
     }
 
+    func testReportsSessionProgressFromStartToEnd() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let store = try makeStore()
+        let model = makeModel(safari: FakeSafari(urls: []), store: store, now: { start })
+        XCTAssertNil(model.sessionProgress(at: start))
+
+        model.draftDomain = "youtube.com"
+        model.addDraftDomain()
+        model.selectDuration(.preset(60))
+        model.startSession()
+        let end = try XCTUnwrap(model.sessionEnd)
+
+        XCTAssertEqual(model.sessionStart, start)
+        XCTAssertEqual(model.sessionProgress(at: start) ?? -1, 0, accuracy: 0.001)
+        XCTAssertEqual(model.sessionProgress(at: start.addingTimeInterval(15 * 60)) ?? -1, 0.25, accuracy: 0.001)
+        XCTAssertEqual(model.sessionProgress(at: end.addingTimeInterval(60)) ?? -1, 1, accuracy: 0.001)
+
+        let midpoint = start.addingTimeInterval(30 * 60)
+        let restored = makeModel(safari: FakeSafari(urls: []), store: store, now: { midpoint })
+        XCTAssertEqual(restored.sessionStart, start)
+        XCTAssertEqual(restored.sessionProgress(at: midpoint) ?? -1, 0.5, accuracy: 0.001)
+
+        restored.endSessionEarly()
+        XCTAssertNil(restored.sessionStart)
+        XCTAssertNil(restored.sessionProgress(at: midpoint))
+
+        let legacyStore = try makeStore()
+        legacyStore.sessionEnd = end
+        let legacyModel = makeModel(safari: FakeSafari(urls: []), store: legacyStore, now: { midpoint })
+        XCTAssertNil(legacyModel.sessionProgress(at: midpoint))
+    }
+
     func testSavesAndClampsCustomDurationSelection() throws {
         let store = try makeStore()
         let model = makeModel(safari: FakeSafari(urls: []), store: store)

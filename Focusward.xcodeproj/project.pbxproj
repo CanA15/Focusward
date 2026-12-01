@@ -10,8 +10,6 @@
 		B10000000000000000000034 /* SafariAutomationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000034 /* SafariAutomationTests.swift */; };
 		B10000000000000000000037 /* FocuswardModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000037 /* FocuswardModelTests.swift */; };
 		B10000000000000000000038 /* BundleResourcesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000038 /* BundleResourcesTests.swift */; };
-		B10000000000000000000036 /* WebsiteTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000036 /* WebsiteTile.swift */; };
-		B10000000000000000000035 /* WebsiteTileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000035 /* WebsiteTileTests.swift */; };
 		B10000000000000000000001 /* FocuswardApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* FocuswardApp.swift */; };
 		B10000000000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* AppDelegate.swift */; };
 		B10000000000000000000003 /* DomainMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* DomainMatcher.swift */; };
@@ -49,8 +47,6 @@
 		A10000000000000000000034 /* SafariAutomationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariAutomationTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000037 /* FocuswardModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocuswardModelTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000038 /* BundleResourcesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BundleResourcesTests.swift; sourceTree = "<group>"; };
-		A10000000000000000000036 /* WebsiteTile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteTile.swift; sourceTree = "<group>"; };
-		A10000000000000000000035 /* WebsiteTileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteTileTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000010 /* Focusward.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Focusward.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000011 /* FocuswardApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocuswardApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
@@ -116,7 +112,6 @@
 		A10000000000000000000003 /* Focusward */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000036 /* WebsiteTile.swift */,
 				A10000000000000000000011 /* FocuswardApp.swift */,
 				A10000000000000000000012 /* AppDelegate.swift */,
 				A10000000000000000000017 /* ContentView.swift */,
@@ -152,7 +147,6 @@
 				A10000000000000000000034 /* SafariAutomationTests.swift */,
 				A10000000000000000000037 /* FocuswardModelTests.swift */,
 				A10000000000000000000038 /* BundleResourcesTests.swift */,
-				A10000000000000000000035 /* WebsiteTileTests.swift */,
 				A10000000000000000000020 /* DomainMatcherTests.swift */,
 				A10000000000000000000030 /* QuitPolicyTests.swift */,
 				A10000000000000000000022 /* SessionStoreTests.swift */,
@@ -259,7 +253,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B10000000000000000000036 /* WebsiteTile.swift in Sources */,
 				B10000000000000000000001 /* FocuswardApp.swift in Sources */,
 				B10000000000000000000002 /* AppDelegate.swift in Sources */,
 				B10000000000000000000007 /* ContentView.swift in Sources */,
@@ -283,7 +276,6 @@
 				B10000000000000000000034 /* SafariAutomationTests.swift in Sources */,
 				B10000000000000000000037 /* FocuswardModelTests.swift in Sources */,
 				B10000000000000000000038 /* BundleResourcesTests.swift in Sources */,
-				B10000000000000000000035 /* WebsiteTileTests.swift in Sources */,
 				B10000000000000000000009 /* DomainMatcherTests.swift in Sources */,
 				B10000000000000000000030 /* QuitPolicyTests.swift in Sources */,
 				B10000000000000000000010 /* SessionStoreTests.swift in Sources */,

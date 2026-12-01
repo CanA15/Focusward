@@ -6,7 +6,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             Sidebar(selection: $selectedSection)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 212, max: 260)
+                .navigationSplitViewColumnWidth(min: 184, ideal: 196, max: 230)
         } detail: {
             Group {
                 switch selectedSection ?? .focusSession {
@@ -16,6 +16,9 @@ struct ContentView: View {
                     DailyLimitsView()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(FocuswardPalette.canvas)
+            .toolbarBackground(.hidden, for: .windowToolbar)
         }
     }
 }
@@ -39,41 +42,74 @@ enum FocuswardSection: String, CaseIterable, Identifiable {
     case dailyLimits = "Daily Limits"
 
     var id: Self { self }
-
-    var systemImage: String {
-        switch self {
-        case .focusSession: "timer"
-        case .dailyLimits: "cup.and.saucer"
-        }
-    }
 }
 
 private struct Sidebar: View {
     @Environment(FocuswardModel.self) private var model
     @Binding var selection: FocuswardSection?
 
-    var body: some View {
-        List(selection: $selection) {
-            TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-                Label(FocuswardSection.focusSession.rawValue, systemImage: FocuswardSection.focusSession.systemImage)
-                    .badge(sessionBadge(at: context.date))
-            }
-            .tag(FocuswardSection.focusSession)
-
-            Label(FocuswardSection.dailyLimits.rawValue, systemImage: FocuswardSection.dailyLimits.systemImage)
-                .badge(model.dailyLimits.isActive ? Text("On") : nil)
-                .tag(FocuswardSection.dailyLimits)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            ProtectionStatus()
-                .padding(10)
-        }
+    private var activeSection: FocuswardSection {
+        selection ?? .focusSession
     }
 
-    private func sessionBadge(at date: Date) -> Text? {
-        guard model.isSessionActive else { return nil }
-        return Text(countdownText(seconds: model.sessionSecondsLeft(at: date)))
-            .monospacedDigit()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                Button {
+                    selection = .focusSession
+                } label: {
+                    TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(FocuswardSection.focusSession.rawValue)
+                                .font(.system(size: 13, weight: activeSection == .focusSession ? .medium : .regular))
+                                .tracking(-0.2)
+                                .foregroundStyle(activeSection == .focusSession ? FocuswardPalette.ink : FocuswardPalette.muted)
+                            Spacer()
+                            if model.isSessionActive {
+                                Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
+                                    .font(.system(size: 12).monospacedDigit())
+                                    .foregroundStyle(FocuswardPalette.muted)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    selection = .dailyLimits
+                } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(FocuswardSection.dailyLimits.rawValue)
+                            .font(.system(size: 13, weight: activeSection == .dailyLimits ? .medium : .regular))
+                            .tracking(-0.2)
+                            .foregroundStyle(activeSection == .dailyLimits ? FocuswardPalette.ink : FocuswardPalette.muted)
+                        Spacer()
+                        if model.dailyLimits.isActive {
+                            Text("On")
+                                .font(.system(size: 12))
+                                .foregroundStyle(FocuswardPalette.muted)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.top, 14)
+
+            Spacer()
+
+            ProtectionStatus()
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(FocuswardPalette.sidebar)
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(FocuswardPalette.rule)
+                .frame(width: 1)
+        }
     }
 }
 
@@ -81,24 +117,24 @@ private struct ProtectionStatus: View {
     @Environment(FocuswardModel.self) private var model
 
     var body: some View {
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: model.isProtectionActive ? "checkmark.shield.fill" : "shield")
-                .font(.title3)
-                .foregroundStyle(model.isProtectionActive ? Color.green : Color.secondary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 4) {
+            HairlineRule()
+                .padding(.bottom, 10)
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(model.isProtectionActive ? FocuswardPalette.activeDot : FocuswardPalette.faint)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
                 Text(model.isProtectionActive ? "Protection On" : "Protection Off")
-                    .font(.callout.weight(.semibold))
-                Text(model.protectionStatusMessage)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(FocuswardPalette.ink)
             }
-            Spacer(minLength: 0)
+            Text(model.protectionStatusMessage)
+                .font(.system(size: 12))
+                .foregroundStyle(FocuswardPalette.muted)
+                .lineLimit(2)
+                .padding(.leading, 14)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 10)
-        .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
