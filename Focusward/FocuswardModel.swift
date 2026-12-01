@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 enum DailyBreakError: LocalizedError {
     case blockedBySession(domain: String)
@@ -21,82 +22,103 @@ private struct ShieldPageError: LocalizedError {
 }
 
 @MainActor
-final class FocuswardModel: ObservableObject {
+@Observable
+final class FocuswardModel {
     static let shared = FocuswardModel()
 
-    @Published private(set) var domains: [String]
-    @Published var draftDomain = ""
-    @Published private(set) var durationMinutes = FocusDuration.defaultMinutes
-    @Published private(set) var usesCustomDuration = false
-    @Published private(set) var customHours = 4
-    @Published private(set) var customMinutes = 0
-    @Published private(set) var sessionEnd: Date?
-    @Published private(set) var automationMessage = "Ready"
-    @Published private(set) var redirectedTabCount = 0
-    @Published private(set) var dailyLimits: DailyLimits
-    @Published var dailyDraftDomain = ""
-    @Published private(set) var dailyDraftAllowanceMinutes = 30
-    @Published private(set) var dailyLimitsMessage = "Inactive"
-    @Published private(set) var dailyRedirectedTabCount = 0
+    private(set) var domains: [String]
+    var draftDomain = ""
+    private(set) var durationOption: DurationOption
+    private(set) var customDurationMinutes: Int
+    private(set) var sessionEnd: Date?
+    private(set) var automationMessage = "Ready"
+    private(set) var redirectedTabCount = 0
+    private(set) var dailyLimits: DailyLimits
+    var dailyDraftDomain = ""
+    private(set) var dailyDraftAllowanceMinutes = 30
+    private(set) var dailyLimitsMessage: String
+    private(set) var dailyRedirectedTabCount = 0
 
     private let store: SessionStore
     private let safari: any SafariTabAutomation
     private let monitorsSafariAutomatically: Bool
-    private var monitorTask: Task<Void, Never>?
+    private let now: () -> Date
+    @ObservationIgnored private var monitorTask: Task<Void, Never>?
 
-    // Tests turn off the automatic monitor and call monitorSafari(at:) with controlled dates.
+    // Tests turn off the automatic monitor and pass controlled dates.
     init(
         store: SessionStore = SessionStore(),
         safari: any SafariTabAutomation = SafariAutomation(),
-        monitorsSafariAutomatically: Bool = true
+        monitorsSafariAutomatically: Bool = true,
+        now: @escaping () -> Date = { Date() }
     ) {
-        self.store = store
-        self.safari = safari
-        self.monitorsSafariAutomatically = monitorsSafariAutomatically
-        self.domains = store.domains
-
-        let now = Date()
-        var restoredDailyLimits = DailyLimits(now: now)
+        let currentDate = now()
+        var restoredDailyLimits = DailyLimits(now: currentDate)
+        var initialDailyLimitsMessage = "Inactive"
         do {
             restoredDailyLimits = try store.loadDailyLimits() ?? restoredDailyLimits
         } catch {
-            self.dailyLimitsMessage = "Focusward could not read the saved Daily Limits. It kept a copy of the data."
+            initialDailyLimitsMessage = "Focusward could not read the saved Daily Limits. It kept a copy of the data."
         }
-        self.dailyLimits = restoredDailyLimits
         if restoredDailyLimits.isActive {
-            self.dailyLimitsMessage = "Safari monitoring active"
+            initialDailyLimitsMessage = "Safari monitoring active"
         }
 
         let preferredDuration = store.preferredDurationMinutes
+        let initialDurationOption: DurationOption
+        let initialCustomDurationMinutes: Int
         if FocusDuration.presets.contains(preferredDuration) {
-            self.durationMinutes = preferredDuration
+            initialDurationOption = .preset(preferredDuration)
+            initialCustomDurationMinutes = 240
         } else {
-            let components = FocusDuration.components(totalMinutes: preferredDuration)
-            self.usesCustomDuration = true
-            self.customHours = components.hours
-            self.customMinutes = components.minutes
+            initialDurationOption = .custom
+            initialCustomDurationMinutes = min(max(preferredDuration, 0), FocusDuration.maximumMinutes)
         }
 
-        if let storedEnd = store.sessionEnd, storedEnd > now {
-            self.sessionEnd = storedEnd
+        let initialSessionEnd: Date?
+        if let storedEnd = store.sessionEnd, storedEnd > currentDate {
+            initialSessionEnd = storedEnd
         } else {
             store.clearSession()
-            self.sessionEnd = nil
+            initialSessionEnd = nil
         }
 
-        refreshDailyLimits(at: now)
+        self.store = store
+        self.safari = safari
+        self.monitorsSafariAutomatically = monitorsSafariAutomatically
+        self.now = now
+        self.domains = store.domains
+        self.durationOption = initialDurationOption
+        self.customDurationMinutes = initialCustomDurationMinutes
+        self.sessionEnd = initialSessionEnd
+        self.dailyLimits = restoredDailyLimits
+        self.dailyLimitsMessage = initialDailyLimitsMessage
+
+        refreshDailyLimits(at: currentDate)
         updateMonitor()
     }
 
     var isSessionActive: Bool {
-        guard let sessionEnd else { return false }
-        return sessionEnd > Date()
+        isSessionActive(at: now())
+    }
+
+    var usesCustomDuration: Bool {
+        durationOption == .custom
+    }
+
+    var customHours: Int {
+        FocusDuration.components(totalMinutes: customDurationMinutes).hours
+    }
+
+    var customMinutes: Int {
+        FocusDuration.components(totalMinutes: customDurationMinutes).minutes
     }
 
     var selectedDurationMinutes: Int {
-        usesCustomDuration
-            ? FocusDuration.totalMinutes(hours: customHours, minutes: customMinutes)
-            : durationMinutes
+        switch durationOption {
+        case .preset(let minutes): minutes
+        case .custom: customDurationMinutes
+        }
     }
 
     var canStartSession: Bool {
@@ -141,37 +163,28 @@ final class FocuswardModel: ObservableObject {
         store.domains = domains
     }
 
-    func selectDurationPreset(_ minutes: Int) {
-        guard FocusDuration.presets.contains(minutes) else { return }
-        durationMinutes = minutes
-        usesCustomDuration = false
-        store.preferredDurationMinutes = minutes
-    }
-
-    func selectCustomDuration() {
-        usesCustomDuration = true
+    func selectDuration(_ option: DurationOption) {
+        if case .preset(let minutes) = option, !FocusDuration.presets.contains(minutes) {
+            return
+        }
+        durationOption = option
         persistPreferredDuration()
     }
 
     func setCustomHours(_ hours: Int) {
-        customHours = min(max(hours, 0), FocusDuration.maximumHours)
-        if customHours == FocusDuration.maximumHours {
-            customMinutes = 0
-        }
+        customDurationMinutes = FocusDuration.totalMinutes(hours: hours, minutes: customMinutes)
         persistPreferredDuration()
     }
 
     func setCustomMinutes(_ minutes: Int) {
-        customMinutes = customHours == FocusDuration.maximumHours
-            ? 0
-            : min(max(minutes, 0), 59)
+        customDurationMinutes = FocusDuration.totalMinutes(hours: customHours, minutes: minutes)
         persistPreferredDuration()
     }
 
     func startSession() {
         guard canStartSession else { return }
 
-        let end = Date().addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))
+        let end = now().addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))
         sessionEnd = end
         redirectedTabCount = 0
         automationMessage = "Starting Safari monitoring…"
@@ -198,7 +211,7 @@ final class FocuswardModel: ObservableObject {
         guard dailyLimits.addSite(
             domain: normalized,
             allowanceMinutes: dailyDraftAllowanceMinutes,
-            at: Date()
+            at: now()
         ) else {
             return
         }
@@ -225,8 +238,7 @@ final class FocuswardModel: ObservableObject {
         guard active != dailyLimits.isActive else { return }
         if active, !canActivateDailyLimits { return }
 
-        let now = Date()
-        dailyLimits.setActive(active, at: now)
+        dailyLimits.setActive(active, at: now())
         dailyRedirectedTabCount = 0
         dailyLimitsMessage = active ? "Starting Safari monitoring…" : "Inactive"
         persistDailyLimits()
@@ -245,28 +257,28 @@ final class FocuswardModel: ObservableObject {
         return !isBlockedBySession(domain)
     }
 
-    func isBlockedBySession(_ domain: String) -> Bool {
-        isSessionActive && domains.contains { DomainMatcher.rulesOverlap($0, domain) }
+    func isBlockedBySession(_ domain: String, at date: Date? = nil) -> Bool {
+        isSessionActive(at: date ?? now()) && domains.contains { DomainMatcher.rulesOverlap($0, domain) }
     }
 
     func startDailyBreak(for domain: String, minutes: Int) throws {
         guard !isBlockedBySession(domain) else {
             throw DailyBreakError.blockedBySession(domain: domain)
         }
-        guard dailyLimits.startBreak(for: domain, minutes: minutes, at: Date()) else {
+        guard dailyLimits.startBreak(for: domain, minutes: minutes, at: now()) else {
             throw DailyBreakError.unavailable(domain: domain)
         }
         persistDailyLimits()
     }
 
     func endDailyBreak(for domain: String) {
-        guard dailyLimits.endBreak(for: domain, at: Date()) else { return }
+        guard dailyLimits.endBreak(for: domain, at: now()) else { return }
         persistDailyLimits()
     }
 
-    func refreshDailyLimits(at date: Date = Date()) {
+    func refreshDailyLimits(at date: Date? = nil) {
         let previousDailyLimits = dailyLimits
-        dailyLimits.refresh(at: date)
+        dailyLimits.refresh(at: date ?? now())
         if dailyLimits != previousDailyLimits {
             persistDailyLimits()
         }
@@ -275,6 +287,11 @@ final class FocuswardModel: ObservableObject {
     func endSessionEarly() {
         guard isSessionActive else { return }
         finishSession(message: "Session ended early")
+    }
+
+    private func isSessionActive(at date: Date) -> Bool {
+        guard let sessionEnd else { return false }
+        return sessionEnd > date
     }
 
     private func updateMonitor() {
@@ -289,7 +306,7 @@ final class FocuswardModel: ObservableObject {
         monitorTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                await self.monitorSafari(at: Date())
+                await self.monitorSafari(at: self.now())
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
@@ -311,7 +328,7 @@ final class FocuswardModel: ObservableObject {
             for snapshot in snapshots {
                 guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
 
-                if let sessionEnd, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
+                if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
                     let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
                     if try await safari.redirect(snapshot, to: destination) {
                         sessionRedirects += 1
@@ -325,7 +342,7 @@ final class FocuswardModel: ObservableObject {
                         hostname: hostname,
                         mode: "daily",
                         breakMinutesLeft: site.remainingMinutes,
-                        isBreakBlockedBySession: isBlockedBySession(site.domain)
+                        isBreakBlockedBySession: isBlockedBySession(site.domain, at: date)
                     )
                     if try await safari.redirect(snapshot, to: destination) {
                         dailyRedirects += 1
@@ -394,7 +411,7 @@ final class FocuswardModel: ObservableObject {
 
     private func endDailyBreaksBlockedBySession() {
         let previousDailyLimits = dailyLimits
-        dailyLimits.endBreaks(overlapping: domains, at: Date())
+        dailyLimits.endBreaks(overlapping: domains, at: now())
         if dailyLimits != previousDailyLimits {
             persistDailyLimits()
         }

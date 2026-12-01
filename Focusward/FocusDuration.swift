@@ -1,7 +1,13 @@
+enum DurationOption: Hashable {
+    case preset(Int)
+    case custom
+}
+
 enum FocusDuration {
     static let presets = [25, 45, 60, 120, 240]
     static let defaultMinutes = 45
     static let maximumHours = 720
+    static let maximumMinutes = maximumHours * 60
 
     static func totalMinutes(hours: Int, minutes: Int) -> Int {
         let safeHours = min(max(hours, 0), maximumHours)
@@ -10,7 +16,7 @@ enum FocusDuration {
     }
 
     static func components(totalMinutes: Int) -> (hours: Int, minutes: Int) {
-        let clamped = min(max(totalMinutes, 0), maximumHours * 60)
+        let clamped = min(max(totalMinutes, 0), maximumMinutes)
         return (clamped / 60, clamped % 60)
     }
 

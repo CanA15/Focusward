@@ -3,7 +3,7 @@ import SwiftUI
 @main
 struct FocuswardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = FocuswardModel.shared
+    @State private var model = FocuswardModel.shared
     @State private var selectedSection: FocuswardSection? = .focusSession
 
     var body: some Scene {
@@ -17,7 +17,7 @@ struct FocuswardApp: App {
 
         MenuBarExtra {
             MenuBarContentView(showMainWindow: appDelegate.showMainWindow)
-                .environmentObject(model)
+                .environment(model)
         } label: {
             Image(model.isProtectionActive ? "MenuBarIconOn" : "MenuBarIconOff")
                 .accessibilityLabel(model.isProtectionActive ? "Focusward, protection on" : "Focusward, protection off")
@@ -34,7 +34,7 @@ private struct MainWindowContent: View {
 
     var body: some View {
         ContentView(selectedSection: $selectedSection)
-            .environmentObject(model)
+            .environment(model)
             .frame(
                 minWidth: 760,
                 idealWidth: 880,

@@ -73,12 +73,13 @@ final class FocuswardModelTests: XCTestCase {
     }
 
     func testReportsTheWholeSecondsLeftInTheSession() throws {
-        let model = try makeModel(safari: FakeSafari(urls: []))
-        XCTAssertEqual(model.sessionSecondsLeft(at: Date()), 0)
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let model = try makeModel(safari: FakeSafari(urls: []), now: { start })
+        XCTAssertEqual(model.sessionSecondsLeft(at: start), 0)
 
         model.draftDomain = "youtube.com"
         model.addDraftDomain()
-        model.selectDurationPreset(25)
+        model.selectDuration(.preset(25))
         model.startSession()
         let end = try XCTUnwrap(model.sessionEnd)
 
@@ -86,8 +87,30 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(model.sessionSecondsLeft(at: end.addingTimeInterval(10)), 0)
     }
 
+    func testSavesAndClampsCustomDurationSelection() throws {
+        let store = try makeStore()
+        let model = makeModel(safari: FakeSafari(urls: []), store: store)
+
+        model.selectDuration(.custom)
+        model.setCustomHours(FocusDuration.maximumHours + 10)
+        model.setCustomMinutes(45)
+
+        XCTAssertTrue(model.usesCustomDuration)
+        XCTAssertEqual(model.customHours, FocusDuration.maximumHours)
+        XCTAssertEqual(model.customMinutes, 0)
+        XCTAssertEqual(model.selectedDurationMinutes, FocusDuration.maximumMinutes)
+
+        model.setCustomHours(3)
+        model.setCustomMinutes(20)
+        let restored = makeModel(safari: FakeSafari(urls: []), store: store)
+        XCTAssertTrue(restored.usesCustomDuration)
+        XCTAssertEqual(restored.customHours, 3)
+        XCTAssertEqual(restored.customMinutes, 20)
+    }
+
     func testTheSessionMessageHasPriorityInTheProtectionStatus() async throws {
-        let model = try makeModel(safari: FakeSafari(urls: ["https://reddit.com/"]))
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let model = try makeModel(safari: FakeSafari(urls: ["https://reddit.com/"]), now: { start })
         model.draftDomain = "reddit.com"
         model.addDraftDomain()
         model.dailyDraftDomain = "youtube.com"
@@ -98,9 +121,30 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(model.protectionStatusMessage, "Starting Safari monitoring…")
 
         model.startSession()
-        await model.monitorSafari(at: Date())
+        await model.monitorSafari(at: start)
         XCTAssertEqual(model.dailyLimitsMessage, "Safari monitoring active")
         XCTAssertEqual(model.protectionStatusMessage, "Blocked 1 Safari tab")
+    }
+
+    func testDailyShieldUsesTheMonitoredDateForSessionOverlap() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let safari = FakeSafari(urls: ["https://www.youtube.com/"])
+        let model = try makeModel(safari: safari, now: { start })
+        model.draftDomain = "m.youtube.com"
+        model.addDraftDomain()
+        model.dailyDraftDomain = "youtube.com"
+        model.addDailyDraftSite()
+        model.selectDuration(.preset(25))
+        model.setDailyLimitsActive(true)
+        model.startSession()
+
+        await model.monitorSafari(at: start.addingTimeInterval(10 * 60))
+        let duringSession = await safari.redirects.last
+        XCTAssertTrue(try XCTUnwrap(duringSession?.destination.fragment).contains("session=1"))
+
+        await model.monitorSafari(at: start.addingTimeInterval(30 * 60))
+        let afterSession = await safari.redirects.last
+        XCTAssertFalse(try XCTUnwrap(afterSession?.destination.fragment).contains("session=1"))
     }
 
     func testIgnoresRequestsThatTheControlsDoNotAllow() throws {
@@ -136,37 +180,46 @@ final class FocuswardModelTests: XCTestCase {
 
     func testSavesABreakThatEndedWhileFocuswardWasNotRunning() throws {
         let store = try makeStore()
-        let breakStart = Date().addingTimeInterval(-30 * 60)
+        let breakStart = Date(timeIntervalSince1970: 2_000_000_000)
         var limits = DailyLimits(now: breakStart)
         limits.addSite(domain: "youtube.com", allowanceMinutes: 30, at: breakStart)
         limits.setActive(true, at: breakStart)
         limits.startBreak(for: "youtube.com", minutes: 5, at: breakStart)
         try store.saveDailyLimits(limits)
 
-        _ = makeModel(safari: FakeSafari(urls: []), store: store)
+        let relaunch = breakStart.addingTimeInterval(30 * 60)
+        _ = makeModel(safari: FakeSafari(urls: []), store: store, now: { relaunch })
 
         XCTAssertNil(try store.loadDailyLimits()?.site(for: "youtube.com")?.activeBreak)
     }
 
     func testSavesABreakThatEndsDuringMonitoring() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
         let store = try makeStore()
-        let model = makeModel(safari: FakeSafari(urls: []), store: store)
+        let model = makeModel(safari: FakeSafari(urls: []), store: store, now: { start })
         model.dailyDraftDomain = "youtube.com"
         model.addDailyDraftSite()
         model.setDailyLimitsActive(true)
         try model.startDailyBreak(for: "youtube.com", minutes: 5)
 
-        await model.monitorSafari(at: Date().addingTimeInterval(6 * 60))
+        await model.monitorSafari(at: start.addingTimeInterval(6 * 60))
 
         XCTAssertNil(try store.loadDailyLimits()?.site(for: "youtube.com")?.activeBreak)
     }
 
-    private func makeModel(safari: FakeSafari) throws -> FocuswardModel {
-        try makeModel(safari: safari, store: makeStore())
+    private func makeModel(
+        safari: FakeSafari,
+        now: @escaping () -> Date = { Date() }
+    ) throws -> FocuswardModel {
+        try makeModel(safari: safari, store: makeStore(), now: now)
     }
 
-    private func makeModel(safari: FakeSafari, store: SessionStore) -> FocuswardModel {
-        FocuswardModel(store: store, safari: safari, monitorsSafariAutomatically: false)
+    private func makeModel(
+        safari: FakeSafari,
+        store: SessionStore,
+        now: @escaping () -> Date = { Date() }
+    ) -> FocuswardModel {
+        FocuswardModel(store: store, safari: safari, monitorsSafariAutomatically: false, now: now)
     }
 
     private func makeStore() throws -> SessionStore {

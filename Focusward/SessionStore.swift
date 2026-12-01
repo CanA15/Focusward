@@ -34,7 +34,7 @@ final class SessionStore {
         }
         set {
             defaults.set(
-                min(max(newValue, 1), FocusDuration.maximumHours * 60),
+                min(max(newValue, 1), FocusDuration.maximumMinutes),
                 forKey: Key.preferredDurationMinutes
             )
         }
