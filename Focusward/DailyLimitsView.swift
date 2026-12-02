@@ -53,90 +53,94 @@ struct DailyLimitsView: View {
         @Bindable var bindableModel = model
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Daily Limits")
-                            .font(.system(size: 22, weight: .medium))
-                            .tracking(-0.4)
-                            .foregroundStyle(FocuswardPalette.ink)
-                        Text(summarySubtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(FocuswardPalette.muted)
-                    }
-                    Spacer(minLength: 12)
-                    Toggle("Daily Limits", isOn: activeBinding)
-                        .labelsHidden()
-                        .toggleStyle(MinimalToggleStyle())
-                        .disabled(!model.canActivateDailyLimits && !model.dailyLimits.isActive)
-                        .padding(.top, 4)
-                }
-                .padding(.bottom, 20)
-
-                if let noticeMessage {
-                    Text(noticeMessage)
-                        .font(.system(size: 12))
-                        .foregroundStyle(FocuswardPalette.danger)
-                        .padding(.bottom, 14)
-                }
-
-                HairlineRule()
-
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Websites")
-                        Spacer()
-                        Text(model.dailyLimits.isActive ? "Break time left" : "Break time per day")
-                    }
-                    .font(.system(size: 12))
-                    .foregroundStyle(FocuswardPalette.muted)
-                    .padding(.top, 24)
-                    .padding(.bottom, 8)
-
-                    HairlineRule()
-
-                    if model.dailyLimits.sites.isEmpty {
-                        Text("No websites configured. Add a website to turn on Daily Limits.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(FocuswardPalette.muted)
-                            .padding(.vertical, 14)
-                        HairlineRule()
-                    } else {
-                        ForEach(model.dailyLimits.sites) { site in
-                            DailyLimitRow(site: site) {
-                                confirmation = .startBreak(domain: site.domain)
+            VStack(alignment: .leading, spacing: 18) {
+                SurfaceCard(cornerRadius: 16, horizontalPadding: 24, verticalPadding: 20) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .center, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Daily Limits")
+                                    .font(.system(size: 20, weight: .semibold))
+                                    .tracking(-0.4)
+                                    .foregroundStyle(FocuswardPalette.ink)
+                                Text(summarySubtitle)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(FocuswardPalette.muted)
                             }
-                            HairlineRule()
+                            Spacer(minLength: 12)
+                            Toggle("Daily Limits", isOn: activeBinding)
+                                .labelsHidden()
+                                .toggleStyle(MinimalToggleStyle())
+                                .disabled(!model.canActivateDailyLimits && !model.dailyLimits.isActive)
+                        }
+
+                        if let noticeMessage {
+                            Text(noticeMessage)
+                                .font(.system(size: 12))
+                                .foregroundStyle(FocuswardPalette.danger)
                         }
                     }
+                }
 
-                    if !model.dailyLimits.isActive {
-                        AddWebsiteRow(
-                            text: $bindableModel.dailyDraftDomain,
-                            accessibilityLabel: "Website for a daily limit"
-                        ) {
-                            withAnimation(.snappy) { model.addDailyDraftSite() }
-                        } accessory: {
-                            NumberStepper(
-                                title: "Break time per day",
-                                unit: "min",
-                                value: model.dailyDraftAllowanceMinutes,
-                                range: DailyLimits.allowanceRange,
-                                step: 5,
-                                onChange: model.setDailyDraftAllowanceMinutes
-                            )
+                SurfaceCard(cornerRadius: 16, horizontalPadding: 22, verticalPadding: 16) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("Websites")
+                                .font(.system(size: 12, weight: .medium))
+                            Spacer()
+                            Text(model.dailyLimits.isActive ? "Break time left" : "Break time per day")
+                                .font(.system(size: 12))
                         }
+                        .foregroundStyle(FocuswardPalette.muted)
+                        .padding(.bottom, 10)
+
                         HairlineRule()
+
+                        if model.dailyLimits.sites.isEmpty {
+                            Text("No websites configured. Add a website to turn on Daily Limits.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(FocuswardPalette.muted)
+                                .padding(.vertical, 14)
+                            if !model.dailyLimits.isActive {
+                                HairlineRule()
+                            }
+                        } else {
+                            ForEach(Array(model.dailyLimits.sites.enumerated()), id: \.element.id) { index, site in
+                                DailyLimitRow(site: site) {
+                                    confirmation = .startBreak(domain: site.domain)
+                                }
+                                if index < model.dailyLimits.sites.count - 1 || !model.dailyLimits.isActive {
+                                    HairlineRule()
+                                }
+                            }
+                        }
+
+                        if !model.dailyLimits.isActive {
+                            AddWebsiteRow(
+                                text: $bindableModel.dailyDraftDomain,
+                                accessibilityLabel: "Website for a daily limit"
+                            ) {
+                                withAnimation(.snappy) { model.addDailyDraftSite() }
+                            } accessory: {
+                                NumberStepper(
+                                    title: "Break time per day",
+                                    unit: "min",
+                                    value: model.dailyDraftAllowanceMinutes,
+                                    range: DailyLimits.allowanceRange,
+                                    step: 5,
+                                    onChange: model.setDailyDraftAllowanceMinutes
+                                )
+                            }
+                        }
                     }
                 }
 
                 Text(websitesFooter)
-                    .font(.system(size: 12))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(FocuswardPalette.muted)
-                    .padding(.top, 16)
+                    .padding(.horizontal, 4)
             }
-            .frame(maxWidth: 600, alignment: .leading)
-            .padding(.horizontal, 40)
+            .frame(maxWidth: 604, alignment: .leading)
+            .padding(.horizontal, 36)
             .padding(.vertical, 28)
             .frame(maxWidth: .infinity)
         }
@@ -178,6 +182,7 @@ private struct DailyLimitRow: View {
     @Environment(FocuswardModel.self) private var model
     let site: DailyLimitSite
     let onTakeBreak: () -> Void
+    @State private var isHovered = false
 
     private var isOutOfBreakTime: Bool {
         site.activeBreak == nil && site.remainingMinutes == 0
@@ -200,18 +205,18 @@ private struct DailyLimitRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(site.domain)
-                        .font(.system(size: 14, weight: site.activeBreak != nil ? .medium : .regular))
-                        .tracking(-0.2)
+                        .font(.system(size: 13.5, weight: site.activeBreak != nil ? .medium : .regular))
+                        .tracking(-0.15)
                         .foregroundStyle(isOutOfBreakTime && model.dailyLimits.isActive ? FocuswardPalette.muted : FocuswardPalette.ink)
                         .textSelection(.enabled)
 
                     if let activeBreak = site.activeBreak {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text("On a break · \(countdownText(seconds: activeBreak.secondsLeft(at: context.date)))")
-                                .font(.system(size: 12).monospacedDigit())
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
                                 .foregroundStyle(FocuswardPalette.activeDot)
                         }
                     } else {
@@ -236,17 +241,27 @@ private struct DailyLimitRow: View {
                         RemoveButton(domain: site.domain, action: remove)
                     }
                 } else if site.activeBreak != nil {
-                    Button("End break →") {
+                    Button {
                         withAnimation(.snappy) { model.endDailyBreak(for: site.domain) }
+                    } label: {
+                        Text("End break →")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(FocuswardPalette.buttonForeground)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(FocuswardPalette.buttonBackground, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(FocuswardPalette.ink)
                 } else if model.canStartDailyBreak(for: site.domain) {
-                    Button("Take a break →", action: onTakeBreak)
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12))
-                        .foregroundStyle(FocuswardPalette.muted)
+                    Button(action: onTakeBreak) {
+                        Text("Take a break →")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(FocuswardPalette.ink)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(FocuswardPalette.pillBackground, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 } else {
                     Text("—")
                         .font(.system(size: 12))
@@ -263,8 +278,15 @@ private struct DailyLimitRow: View {
                 .animation(.smooth, value: remainingFraction)
             }
         }
-        .padding(.vertical, 13)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isHovered ? FocuswardPalette.rowHover : .clear)
+        )
+        .padding(.horizontal, -8)
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
         .contextMenu {
             if !model.dailyLimits.isActive {
                 Button("Remove \(site.domain)", role: .destructive, action: remove)
@@ -321,7 +343,7 @@ private struct BreakRequestSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 18, weight: .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(FocuswardPalette.ink)
             Text("\(site?.remainingMinutes ?? 0) min of break time left today")
@@ -362,32 +384,39 @@ private struct BreakRequestSheet: View {
     private var lengthStep: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Break length")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(FocuswardPalette.muted)
                 .padding(.bottom, 10)
 
-            HStack(spacing: 18) {
+            HStack(spacing: 4) {
                 ForEach(breakLengthOptions, id: \.self) { minutes in
                     let isSelected = minutes == selectedBreakMinutes
-                    let label = minutes == breakLengthOptions.last ? "All \(minutes) min" : "\(minutes) min"
+                    let label = minutes == breakLengthOptions.last ? "All \(minutes)m" : "\(minutes)m"
                     Button {
-                        breakMinutes = minutes
+                        withAnimation(.snappy(duration: 0.2)) { breakMinutes = minutes }
                     } label: {
                         Text(label)
-                            .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                            .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
                             .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
-                            .padding(.bottom, 8)
-                            .overlay(alignment: .bottom) {
-                                Rectangle()
-                                    .fill(isSelected ? FocuswardPalette.ink : .clear)
-                                    .frame(height: 1.5)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6.5)
+                            .background {
+                                if isSelected {
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(FocuswardPalette.segmentSelected)
+                                        .shadow(color: FocuswardPalette.segmentShadow, radius: 3, y: 1)
+                                }
                             }
+                            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
-                Spacer()
             }
-            HairlineRule()
+            .padding(3.5)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(FocuswardPalette.segmentTrack)
+            )
 
             Text(afterBreakText)
                 .font(.system(size: 12))
@@ -471,6 +500,7 @@ private struct BreakRequestSheet: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 8)
                     .background(FocuswardPalette.buttonBackground, in: Capsule())
+                    .shadow(color: FocuswardPalette.buttonShadow, radius: 8, y: 3)
             }
             .buttonStyle(.plain)
         }

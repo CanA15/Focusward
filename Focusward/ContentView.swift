@@ -6,7 +6,7 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             Sidebar(selection: $selectedSection)
-                .navigationSplitViewColumnWidth(min: 184, ideal: 196, max: 230)
+                .navigationSplitViewColumnWidth(min: 196, ideal: 212, max: 244)
         } detail: {
             Group {
                 switch selectedSection ?? .focusSession {
@@ -54,55 +54,57 @@ private struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
-                Button {
-                    selection = .focusSession
-                } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                SidebarNavButton(
+                    isSelected: activeSection == .focusSession,
+                    action: { selection = .focusSession }
+                ) {
                     TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-                        HStack(alignment: .firstTextBaseline) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(activeSection == .focusSession ? FocuswardPalette.ink : FocuswardPalette.muted)
+                                .frame(width: 16)
                             Text(FocuswardSection.focusSession.rawValue)
                                 .font(.system(size: 13, weight: activeSection == .focusSession ? .medium : .regular))
-                                .tracking(-0.2)
+                                .tracking(-0.15)
                                 .foregroundStyle(activeSection == .focusSession ? FocuswardPalette.ink : FocuswardPalette.muted)
                             Spacer()
                             if model.isSessionActive {
-                                Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
-                                    .font(.system(size: 12).monospacedDigit())
-                                    .foregroundStyle(FocuswardPalette.muted)
+                                SidebarBadge(text: countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
                             }
                         }
-                        .contentShape(Rectangle())
                     }
                 }
-                .buttonStyle(.plain)
 
-                Button {
-                    selection = .dailyLimits
-                } label: {
-                    HStack(alignment: .firstTextBaseline) {
+                SidebarNavButton(
+                    isSelected: activeSection == .dailyLimits,
+                    action: { selection = .dailyLimits }
+                ) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "shield")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(activeSection == .dailyLimits ? FocuswardPalette.ink : FocuswardPalette.muted)
+                            .frame(width: 16)
                         Text(FocuswardSection.dailyLimits.rawValue)
                             .font(.system(size: 13, weight: activeSection == .dailyLimits ? .medium : .regular))
-                            .tracking(-0.2)
+                            .tracking(-0.15)
                             .foregroundStyle(activeSection == .dailyLimits ? FocuswardPalette.ink : FocuswardPalette.muted)
                         Spacer()
                         if model.dailyLimits.isActive {
-                            Text("On")
-                                .font(.system(size: 12))
-                                .foregroundStyle(FocuswardPalette.muted)
+                            SidebarBadge(text: "On")
                         }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
             }
-            .padding(.top, 14)
+            .padding(.top, 12)
 
             Spacer()
 
             ProtectionStatus()
         }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 18)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(FocuswardPalette.sidebar)
         .overlay(alignment: .trailing) {
@@ -113,27 +115,65 @@ private struct Sidebar: View {
     }
 }
 
+private struct SidebarNavButton<Label: View>: View {
+    let isSelected: Bool
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            label()
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(isSelected ? FocuswardPalette.navSelected : (isHovered ? FocuswardPalette.rowHover : .clear))
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+private struct SidebarBadge: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium).monospacedDigit())
+            .foregroundStyle(FocuswardPalette.muted)
+            .padding(.horizontal, 6.5)
+            .padding(.vertical, 2)
+            .background(FocuswardPalette.pillBackground, in: Capsule())
+    }
+}
+
 private struct ProtectionStatus: View {
     @Environment(FocuswardModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HairlineRule()
-                .padding(.bottom, 10)
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(model.isProtectionActive ? FocuswardPalette.activeDot : FocuswardPalette.faint)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-                Text(model.isProtectionActive ? "Protection On" : "Protection Off")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(FocuswardPalette.ink)
-            }
-            Text(model.protectionStatusMessage)
-                .font(.system(size: 12))
-                .foregroundStyle(FocuswardPalette.muted)
-                .lineLimit(2)
-                .padding(.leading, 14)
+        HStack(spacing: 8) {
+            Circle()
+                .fill(model.isProtectionActive ? FocuswardPalette.activeDot : FocuswardPalette.faint)
+                .frame(width: 6.5, height: 6.5)
+                .shadow(color: model.isProtectionActive ? FocuswardPalette.activeDotGlow : .clear, radius: 3)
+                .accessibilityHidden(true)
+            Text(model.isProtectionActive ? "Protection On" : "Protection Off")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(model.isProtectionActive ? FocuswardPalette.ink : FocuswardPalette.muted)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(FocuswardPalette.card)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(FocuswardPalette.cardBorder, lineWidth: 1)
+                }
         }
         .accessibilityElement(children: .combine)
     }

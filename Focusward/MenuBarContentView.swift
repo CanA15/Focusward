@@ -12,28 +12,21 @@ struct MenuBarContentView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center) {
-                Text("Focusward")
-                    .font(.system(size: 13, weight: .medium))
-                    .tracking(-0.2)
-                    .foregroundStyle(FocuswardPalette.ink)
-                Spacer()
-                HStack(spacing: 6) {
-                    if model.isProtectionActive {
-                        Circle()
-                            .fill(FocuswardPalette.activeDot)
-                            .frame(width: 6, height: 6)
-                            .accessibilityHidden(true)
-                    }
-                    Text(model.isProtectionActive ? "On" : "Off")
-                        .font(.system(size: 12))
-                        .foregroundStyle(model.isProtectionActive ? FocuswardPalette.ink : FocuswardPalette.muted)
+                HStack(spacing: 7) {
+                    BrandMarkImage(size: 16)
+                    Text("Focusward")
+                        .font(.system(size: 13, weight: .semibold))
+                        .tracking(-0.2)
+                        .foregroundStyle(FocuswardPalette.ink)
                 }
+                Spacer()
+                StatusPill(
+                    text: model.isProtectionActive ? "On" : "Off",
+                    isActive: model.isProtectionActive
+                )
             }
-            .padding(.bottom, 12)
-
-            HairlineRule()
 
             if model.isProtectionActive {
                 activeSections
@@ -41,165 +34,184 @@ struct MenuBarContentView: View {
                 idleSections
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HairlineRule()
+                    .padding(.bottom, 6)
                 MenuActionRow(title: "Open Focusward", action: showMainWindow)
                 MenuActionRow(title: "Quit Focusward", shortcut: "⌘Q") {
                     NSApp.terminate(nil)
                 }
             }
-            .padding(.top, 12)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .frame(width: 276)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
+        .frame(width: 296)
         .background(FocuswardPalette.canvas)
     }
 
     @ViewBuilder
     private var idleSections: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Focus Session")
-                .font(.system(size: 12))
-                .foregroundStyle(FocuswardPalette.muted)
-                .padding(.bottom, 8)
-
-            HStack {
-                ForEach(Self.quickPresets, id: \.self) { minutes in
-                    let isSelected = model.durationOption == .preset(minutes)
-                    Button {
-                        model.selectDuration(.preset(minutes))
-                    } label: {
-                        Text(FocusDuration.compactLabel(totalMinutes: minutes))
-                            .font(.system(size: 12, weight: isSelected ? .medium : .regular))
-                            .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
-                            .padding(.bottom, 4)
-                            .overlay(alignment: .bottom) {
-                                Rectangle()
-                                    .fill(isSelected ? FocuswardPalette.ink : .clear)
-                                    .frame(height: 1.5)
+        SurfaceCard(cornerRadius: 12, horizontalPadding: 12, verticalPadding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 3) {
+                    ForEach(Self.quickPresets, id: \.self) { minutes in
+                        let isSelected = model.durationOption == .preset(minutes)
+                        Button {
+                            withAnimation(.snappy(duration: 0.2)) {
+                                model.selectDuration(.preset(minutes))
                             }
-                    }
-                    .buttonStyle(.plain)
-                    if minutes != Self.quickPresets.last {
-                        Spacer()
+                        } label: {
+                            Text(FocusDuration.compactLabel(totalMinutes: minutes))
+                                .font(.system(size: 11.5, weight: isSelected ? .medium : .regular))
+                                .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .background {
+                                    if isSelected {
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .fill(FocuswardPalette.segmentSelected)
+                                            .shadow(color: FocuswardPalette.segmentShadow, radius: 2, y: 1)
+                                    }
+                                }
+                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
-            }
-            .padding(.bottom, 12)
+                .padding(3)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(FocuswardPalette.segmentTrack)
+                )
 
-            Button {
-                model.startSession()
-            } label: {
-                HStack {
-                    Text(
-                        model.canStartSession
-                            ? "Start \(FocusDuration.compactLabel(totalMinutes: model.selectedDurationMinutes)) session"
-                            : "Add websites to start"
+                Button {
+                    model.startSession()
+                } label: {
+                    HStack {
+                        Text(
+                            model.canStartSession
+                                ? "Start \(FocusDuration.compactLabel(totalMinutes: model.selectedDurationMinutes)) session"
+                                : "Add websites to start"
+                        )
+                        if model.canStartSession {
+                            Spacer()
+                            Text("→")
+                        }
+                    }
+                    .font(.system(size: 12.5, weight: model.canStartSession ? .medium : .regular))
+                    .foregroundStyle(model.canStartSession ? FocuswardPalette.buttonForeground : FocuswardPalette.muted)
+                    .frame(maxWidth: .infinity, alignment: model.canStartSession ? .leading : .center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8.5)
+                    .background(
+                        Capsule()
+                            .fill(model.canStartSession ? FocuswardPalette.buttonBackground : FocuswardPalette.pillBackground)
                     )
-                    Spacer()
-                    if model.canStartSession {
-                        Text("→")
-                    }
-                }
-                .font(.system(size: 13, weight: model.canStartSession ? .medium : .regular))
-                .foregroundStyle(model.canStartSession ? FocuswardPalette.ink : FocuswardPalette.muted)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!model.canStartSession)
-        }
-        .padding(.vertical, 12)
-
-        HairlineRule()
-
-        HStack {
-            Text("Daily Limits")
-                .font(.system(size: 13))
-                .foregroundStyle(FocuswardPalette.ink)
-            Spacer()
-            if model.canActivateDailyLimits {
-                Button("Turn on →") {
-                    model.setDailyLimitsActive(true)
+                    .shadow(color: model.canStartSession ? FocuswardPalette.buttonShadow : .clear, radius: 8, y: 3)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12))
-                .foregroundStyle(FocuswardPalette.muted)
-            } else {
-                Text("No websites")
-                    .font(.system(size: 12))
-                    .foregroundStyle(FocuswardPalette.faint)
+                .disabled(!model.canStartSession)
             }
         }
-        .padding(.vertical, 12)
 
-        HairlineRule()
+        SurfaceCard(cornerRadius: 12, horizontalPadding: 12, verticalPadding: 10) {
+            HStack {
+                Text("Daily Limits")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(FocuswardPalette.ink)
+                Spacer()
+                if model.canActivateDailyLimits {
+                    Button {
+                        model.setDailyLimitsActive(true)
+                    } label: {
+                        Text("Turn on →")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(FocuswardPalette.ink)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3.5)
+                            .background(FocuswardPalette.pillBackground, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text("No websites")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(FocuswardPalette.faint)
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var activeSections: some View {
         if model.isSessionActive {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Focus Session")
-                    Spacer()
-                    if let end = model.sessionEnd {
-                        Text(endText(for: end))
+            SurfaceCard(cornerRadius: 12, horizontalPadding: 13, verticalPadding: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Focus Session")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Spacer()
+                        if let end = model.sessionEnd {
+                            Text(endText(for: end))
+                                .font(.system(size: 11.5))
+                        }
                     }
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(FocuswardPalette.muted)
+                    .foregroundStyle(FocuswardPalette.muted)
 
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
-                            .font(.system(size: 34, weight: .light).monospacedDigit())
-                            .tracking(-1.0)
-                            .foregroundStyle(FocuswardPalette.ink)
-                            .padding(.top, 4)
-
-                        HairlineProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
-                    }
-                }
-            }
-            .padding(.vertical, 12)
-
-            HairlineRule()
-        }
-
-        if model.dailyLimits.isActive {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Daily Limits")
-                    Spacer()
-                    Text(countText(model.dailyLimits.sites.count, singular: "website"))
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(FocuswardPalette.muted)
-
-                ForEach(model.dailyLimits.sitesOnBreak) { site in
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(site.domain)
-                                .font(.system(size: 13))
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
+                                .font(.system(size: 34, weight: .light).monospacedDigit())
+                                .tracking(-1.2)
                                 .foregroundStyle(FocuswardPalette.ink)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(countdownText(seconds: site.activeBreak?.secondsLeft(at: context.date) ?? 0))
-                                .font(.system(size: 12).monospacedDigit())
-                                .foregroundStyle(FocuswardPalette.activeDot)
-                            Button("End") {
-                                model.endDailyBreak(for: site.domain)
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 12))
-                            .foregroundStyle(FocuswardPalette.muted)
+                                .padding(.top, 5)
+
+                            HairlineProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
                         }
                     }
                 }
             }
-            .padding(.vertical, 12)
+        }
 
-            HairlineRule()
+        if model.dailyLimits.isActive {
+            SurfaceCard(cornerRadius: 12, horizontalPadding: 13, verticalPadding: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Daily Limits")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Spacer()
+                        Text(countText(model.dailyLimits.sites.count, singular: "website"))
+                            .font(.system(size: 11.5))
+                    }
+                    .foregroundStyle(FocuswardPalette.muted)
+
+                    ForEach(model.dailyLimits.sitesOnBreak) { site in
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            HStack(alignment: .center, spacing: 8) {
+                                Text(site.domain)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(FocuswardPalette.ink)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(countdownText(seconds: site.activeBreak?.secondsLeft(at: context.date) ?? 0))
+                                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(FocuswardPalette.activeDot)
+                                Button {
+                                    model.endDailyBreak(for: site.domain)
+                                } label: {
+                                    Text("End")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(FocuswardPalette.ink)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(FocuswardPalette.pillBackground, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -217,11 +229,19 @@ private struct MenuActionRow: View {
                 Spacer()
                 if let shortcut {
                     Text(shortcut)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(FocuswardPalette.faint)
                 }
             }
-            .font(.system(size: 13))
+            .font(.system(size: 12.5))
             .foregroundStyle(isHovered ? FocuswardPalette.ink : FocuswardPalette.muted)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isHovered ? FocuswardPalette.rowHover : .clear)
+            )
+            .padding(.horizontal, -8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

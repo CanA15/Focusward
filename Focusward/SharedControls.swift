@@ -2,17 +2,32 @@ import AppKit
 import SwiftUI
 
 enum FocuswardPalette {
-    static let canvas = adaptiveColor(light: (0.949, 0.949, 0.949, 1), dark: (0.067, 0.067, 0.067, 1))
-    static let sidebar = adaptiveColor(light: (0.918, 0.918, 0.918, 1), dark: (0.043, 0.043, 0.043, 1))
-    static let ink = adaptiveColor(light: (0.004, 0.004, 0.004, 1), dark: (0.949, 0.949, 0.949, 1))
-    static let muted = adaptiveColor(light: (0.420, 0.420, 0.420, 1), dark: (0.541, 0.541, 0.541, 1))
-    static let faint = adaptiveColor(light: (0.004, 0.004, 0.004, 0.34), dark: (0.949, 0.949, 0.949, 0.32))
-    static let rule = adaptiveColor(light: (0.004, 0.004, 0.004, 0.11), dark: (0.949, 0.949, 0.949, 0.12))
-    static let track = adaptiveColor(light: (0.004, 0.004, 0.004, 0.12), dark: (0.949, 0.949, 0.949, 0.14))
-    static let buttonBackground = adaptiveColor(light: (0.004, 0.004, 0.004, 1), dark: (0.949, 0.949, 0.949, 1))
-    static let buttonForeground = adaptiveColor(light: (0.949, 0.949, 0.949, 1), dark: (0.043, 0.043, 0.043, 1))
+    // Pure, refined monochrome macOS palette with layered neutral surfaces (zero color tinting).
+    static let canvas = adaptiveColor(light: (0.961, 0.961, 0.969, 1), dark: (0.067, 0.067, 0.071, 1))
+    static let sidebar = adaptiveColor(light: (0.925, 0.925, 0.937, 1), dark: (0.047, 0.047, 0.051, 1))
+    static let card = adaptiveColor(light: (1.000, 1.000, 1.000, 1), dark: (0.094, 0.094, 0.102, 1))
+    static let cardBorder = adaptiveColor(light: (0.000, 0.000, 0.000, 0.075), dark: (1.000, 1.000, 1.000, 0.085))
+    static let cardShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.065), dark: (0.000, 0.000, 0.000, 0.42))
+    static let segmentTrack = adaptiveColor(light: (0.000, 0.000, 0.000, 0.048), dark: (1.000, 1.000, 1.000, 0.055))
+    static let segmentSelected = adaptiveColor(light: (1.000, 1.000, 1.000, 1), dark: (0.153, 0.153, 0.165, 1))
+    static let segmentShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.09), dark: (0.000, 0.000, 0.000, 0.35))
+    static let pillBackground = adaptiveColor(light: (0.000, 0.000, 0.000, 0.055), dark: (1.000, 1.000, 1.000, 0.075))
+    static let rowHover = adaptiveColor(light: (0.000, 0.000, 0.000, 0.042), dark: (1.000, 1.000, 1.000, 0.055))
+    static let navSelected = adaptiveColor(light: (0.000, 0.000, 0.000, 0.065), dark: (1.000, 1.000, 1.000, 0.085))
+
+    static let ink = adaptiveColor(light: (0.067, 0.067, 0.075, 1), dark: (0.961, 0.961, 0.969, 1))
+    static let muted = adaptiveColor(light: (0.431, 0.431, 0.451, 1), dark: (0.557, 0.557, 0.576, 1))
+    static let faint = adaptiveColor(light: (0.000, 0.000, 0.000, 0.32), dark: (1.000, 1.000, 1.000, 0.34))
+    static let rule = adaptiveColor(light: (0.000, 0.000, 0.000, 0.075), dark: (1.000, 1.000, 1.000, 0.085))
+    static let track = adaptiveColor(light: (0.000, 0.000, 0.000, 0.095), dark: (1.000, 1.000, 1.000, 0.11))
+
+    static let buttonBackground = adaptiveColor(light: (0.067, 0.067, 0.075, 1), dark: (0.961, 0.961, 0.969, 1))
+    static let buttonForeground = adaptiveColor(light: (1.000, 1.000, 1.000, 1), dark: (0.051, 0.051, 0.059, 1))
+    static let buttonShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.22), dark: (0.000, 0.000, 0.000, 0.45))
+
     static let activeDot = adaptiveColor(light: (0.082, 0.502, 0.239, 1), dark: (0.188, 0.820, 0.345, 1))
-    static let danger = adaptiveColor(light: (0.725, 0.110, 0.110, 1), dark: (1.000, 0.271, 0.227, 1))
+    static let activeDotGlow = adaptiveColor(light: (0.082, 0.502, 0.239, 0.20), dark: (0.188, 0.820, 0.345, 0.48))
+    static let danger = adaptiveColor(light: (0.765, 0.118, 0.149, 1), dark: (1.000, 0.271, 0.227, 1))
 
     private static func adaptiveColor(
         light: (CGFloat, CGFloat, CGFloat, CGFloat),
@@ -23,6 +38,71 @@ enum FocuswardPalette {
             let c = isDark ? dark : light
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
         })
+    }
+}
+
+struct SurfaceCard<Content: View>: View {
+    var cornerRadius: CGFloat = 15
+    var horizontalPadding: CGFloat = 22
+    var verticalPadding: CGFloat = 20
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
+            .background {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(FocuswardPalette.card)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(FocuswardPalette.cardBorder, lineWidth: 1)
+                    }
+                    .shadow(color: FocuswardPalette.cardShadow, radius: 14, y: 6)
+            }
+    }
+}
+
+struct StatusPill: View {
+    let text: String
+    let isActive: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(isActive ? FocuswardPalette.activeDot : FocuswardPalette.faint)
+                .frame(width: 6, height: 6)
+                .shadow(color: isActive ? FocuswardPalette.activeDotGlow : .clear, radius: 3)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isActive ? FocuswardPalette.ink : FocuswardPalette.muted)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(FocuswardPalette.pillBackground, in: Capsule())
+    }
+}
+
+struct BrandMarkImage: View {
+    var size: CGFloat = 16
+
+    @MainActor
+    private static let bundledImage: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "FocuswardLogo", withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
+
+    var body: some View {
+        if let image = Self.bundledImage {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -37,15 +117,15 @@ struct HairlineRule: View {
 struct HairlineProgressBar: View {
     let progress: Double
     var fill: Color = FocuswardPalette.ink
-    var height: CGFloat = 1.5
+    var height: CGFloat = 3
 
     var body: some View {
         GeometryReader { proxy in
             let clamped = min(max(progress, 0), 1)
             ZStack(alignment: .leading) {
-                Rectangle()
+                Capsule()
                     .fill(FocuswardPalette.track)
-                Rectangle()
+                Capsule()
                     .fill(fill)
                     .frame(width: proxy.size.width * clamped)
             }
@@ -63,12 +143,12 @@ struct MinimalToggleStyle: ToggleStyle {
             configuration.isOn.toggle()
         } label: {
             Capsule()
-                .fill(configuration.isOn ? FocuswardPalette.ink : FocuswardPalette.track)
-                .frame(width: 34, height: 20)
+                .fill(configuration.isOn ? FocuswardPalette.buttonBackground : FocuswardPalette.track)
+                .frame(width: 36, height: 21)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle()
-                        .fill(configuration.isOn ? FocuswardPalette.canvas : FocuswardPalette.muted)
-                        .frame(width: 16, height: 16)
+                        .fill(configuration.isOn ? FocuswardPalette.buttonForeground : FocuswardPalette.muted)
+                        .frame(width: 17, height: 17)
                         .padding(2)
                 }
                 .animation(.snappy(duration: 0.2), value: configuration.isOn)
@@ -114,7 +194,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(step == .confirm ? confirmTitle : holdTitle)
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: 18, weight: .semibold))
                 .tracking(-0.3)
                 .foregroundStyle(FocuswardPalette.ink)
             message()
@@ -129,7 +209,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
             actions
         }
         .padding(24)
-        .frame(width: 360)
+        .frame(width: 372)
         .background(FocuswardPalette.canvas)
     }
 
@@ -153,6 +233,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
                         .background(FocuswardPalette.buttonBackground, in: Capsule())
+                        .shadow(color: FocuswardPalette.buttonShadow, radius: 8, y: 3)
                 }
                 .buttonStyle(.plain)
             }
@@ -251,6 +332,7 @@ struct WebsiteRow: View {
     let domain: String
     let isLocked: Bool
     let onRemove: () -> Void
+    @State private var isHovered = false
 
     init(domain: String, isLocked: Bool, onRemove: @escaping () -> Void) {
         self.domain = domain
@@ -261,21 +343,32 @@ struct WebsiteRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(domain)
-                .font(.system(size: 13))
-                .tracking(-0.2)
+                .font(.system(size: 13.5))
+                .tracking(-0.15)
                 .foregroundStyle(FocuswardPalette.ink)
                 .textSelection(.enabled)
             Spacer()
             if isLocked {
-                Text("Locked")
-                    .font(.system(size: 12))
-                    .foregroundStyle(FocuswardPalette.faint)
+                HStack(spacing: 4) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9.5))
+                    Text("Locked")
+                        .font(.system(size: 11.5))
+                }
+                .foregroundStyle(FocuswardPalette.faint)
             } else {
                 RemoveButton(domain: domain, action: onRemove)
             }
         }
-        .padding(.vertical, 9)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 9.5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isHovered ? FocuswardPalette.rowHover : .clear)
+        )
+        .padding(.horizontal, -8)
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
         .contextMenu {
             if !isLocked {
                 Button("Remove \(domain)", role: .destructive, action: onRemove)
@@ -297,8 +390,8 @@ struct AddWebsiteRow<Accessory: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             TextField(accessibilityLabel, text: $text, prompt: Text("Add a website, such as youtube.com"))
-                .font(.system(size: 13))
-                .tracking(-0.2)
+                .font(.system(size: 13.5))
+                .tracking(-0.15)
                 .foregroundStyle(FocuswardPalette.ink)
                 .textFieldStyle(.plain)
                 .labelsHidden()
@@ -306,13 +399,24 @@ struct AddWebsiteRow<Accessory: View>: View {
                     if canAdd { onAdd() }
                 }
             accessory
-            Button("Add →", action: onAdd)
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: canAdd ? .medium : .regular))
-                .foregroundStyle(canAdd ? FocuswardPalette.ink : FocuswardPalette.faint)
-                .disabled(!canAdd)
+            Button {
+                onAdd()
+            } label: {
+                Text("Add →")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(canAdd ? FocuswardPalette.buttonForeground : FocuswardPalette.muted)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        Capsule()
+                            .fill(canAdd ? FocuswardPalette.buttonBackground : FocuswardPalette.pillBackground)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!canAdd)
         }
-        .padding(.vertical, 9)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
     }
 }
 
@@ -337,8 +441,12 @@ struct RemoveButton: View {
             Image(systemName: "xmark")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(isHovered ? FocuswardPalette.ink : FocuswardPalette.faint)
-                .frame(width: 20, height: 20)
-                .contentShape(Rectangle())
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(isHovered ? FocuswardPalette.pillBackground : .clear)
+                )
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
