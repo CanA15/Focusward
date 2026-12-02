@@ -5,7 +5,7 @@ Focusward is a free, local-only website blocker for macOS. It supports Safari, G
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-dark.png">
-    <img src="docs/images/focusward-light.png" alt="The Focusward window with a 45-minute session and four blocked websites" width="600">
+    <img src="docs/images/focusward-light.png" alt="The Focusward window with a 45-minute session and four blocked websites" width="680">
   </picture>
 </p>
 
@@ -17,11 +17,40 @@ Focusward is a free, local-only website blocker for macOS. It supports Safari, G
 - Gives each Daily Limits website a separate daily break time.
 - Starts a break only after a confirmation and a 5-second hold.
 - Resets daily break time at local midnight.
-- Local shield page with no remote resources.
+- Local animated halftone Bosphorus shield page with automatic Light/Dark mode, reduced-motion support, and no remote resources.
+- Menu bar popover for starting sessions, monitoring countdowns, and ending active breaks quickly.
 - Ends a session early only after a confirmation and a 5-second hold.
 - Local session recovery after relaunching the app.
 - Local daily-limit recovery after relaunching the app.
 - Universal `arm64` and `x86_64` build.
+
+## Screenshots
+
+### Focus Shield
+
+When you visit a blocked website, Focusward replaces the tab locally with an animated Bosphorus halftone shield that adapts to macOS Light and Dark appearance and shows your remaining countdown or Daily Limits break balance.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-shield-dark.jpg">
+    <img src="docs/images/focusward-shield-light.jpg" alt="The Focusward Bosphorus halftone shield page blocking youtube.com" width="720">
+  </picture>
+</p>
+
+### Daily Limits & Menu Bar
+
+Keep distracting websites blocked all day with separate per-site break allowances, and check or start sessions directly from the macOS menu bar.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-daily-limits-dark.png">
+    <img src="docs/images/focusward-daily-limits-light.png" alt="Focusward Daily Limits showing four websites and an active five-minute break" width="560">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-menubar-dark.png">
+    <img src="docs/images/focusward-menubar-light.png" alt="Focusward menu bar popover with an active session countdown" width="230">
+  </picture>
+</p>
 
 ## Privacy
 
