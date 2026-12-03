@@ -73,6 +73,7 @@ struct FocusSessionView: View {
                         .foregroundStyle(FocuswardPalette.ink)
                     }
                 }
+                .frame(minHeight: 16)
                 .padding(.horizontal, 4)
             }
             .frame(maxWidth: 604, alignment: .leading)
@@ -100,6 +101,9 @@ struct FocusSessionView: View {
 }
 
 private struct FocusHero: View {
+    private static let headerHeight: CGFloat = 22
+    private static let bottomControlHeight: CGFloat = 36
+
     @Environment(FocuswardModel.self) private var model
 
     var body: some View {
@@ -116,17 +120,18 @@ private struct FocusHero: View {
 
     private var setupContent: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .center) {
                 Text("Focus Session")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(FocuswardPalette.ink)
                 Spacer()
                 TimelineView(.everyMinute) { context in
                     Text(endText(for: context.date.addingTimeInterval(TimeInterval(model.selectedDurationMinutes * 60))))
-                        .font(.system(size: 12))
+                        .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(FocuswardPalette.muted)
                 }
             }
+            .frame(minHeight: Self.headerHeight)
 
             HStack(alignment: .bottom, spacing: 16) {
                 LargeTimeText(seconds: model.selectedDurationMinutes * 60, countsDown: false)
@@ -143,6 +148,7 @@ private struct FocusHero: View {
                         .shadow(color: FocuswardPalette.buttonShadow, radius: 10, y: 4)
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Start Session (⌘Return)")
                 .disabled(!model.canStartSession)
@@ -153,6 +159,7 @@ private struct FocusHero: View {
             .padding(.bottom, 20)
 
             DurationPicker()
+                .frame(minHeight: Self.bottomControlHeight)
 
             if model.usesCustomDuration {
                 HStack(spacing: 24) {
@@ -191,37 +198,41 @@ private struct FocusHero: View {
                 Spacer()
                 if let end = model.sessionEnd {
                     Text(endText(for: end))
-                        .font(.system(size: 12))
+                        .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(FocuswardPalette.muted)
                 }
             }
+            .frame(minHeight: Self.headerHeight)
 
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 VStack(alignment: .leading, spacing: 0) {
                     LargeTimeText(seconds: model.sessionSecondsLeft(at: context.date), countsDown: true)
                         .padding(.top, 14)
-                        .padding(.bottom, 16)
+                        .padding(.bottom, 20)
 
-                    HairlineProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HairlineProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
+
+                        HStack(alignment: .firstTextBaseline) {
+                            if let start = model.sessionStart {
+                                Text(shortTimeText(for: start))
+                                    .monospacedDigit()
+                            }
+                            Spacer()
+                            Text("\(countText(model.redirectedTabCount, singular: "tab")) redirected")
+                                .monospacedDigit()
+                            Spacer()
+                            if let end = model.sessionEnd {
+                                Text(shortTimeText(for: end))
+                                    .monospacedDigit()
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(FocuswardPalette.muted)
+                    }
+                    .frame(minHeight: Self.bottomControlHeight, alignment: .center)
                 }
             }
-
-            HStack(alignment: .firstTextBaseline) {
-                if let start = model.sessionStart {
-                    Text(shortTimeText(for: start))
-                        .monospacedDigit()
-                }
-                Spacer()
-                Text("\(countText(model.redirectedTabCount, singular: "tab")) redirected")
-                Spacer()
-                if let end = model.sessionEnd {
-                    Text(shortTimeText(for: end))
-                        .monospacedDigit()
-                }
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(FocuswardPalette.muted)
-            .padding(.top, 10)
         }
     }
 }
@@ -231,12 +242,23 @@ private struct LargeTimeText: View {
     let countsDown: Bool
 
     var body: some View {
-        Text(countdownText(seconds: seconds))
-            .font(.system(size: 62, weight: .light).monospacedDigit())
-            .tracking(-2.2)
-            .foregroundStyle(FocuswardPalette.ink)
-            .contentTransition(.numericText(countsDown: countsDown))
-            .animation(.snappy, value: seconds)
+        ZStack(alignment: .leading) {
+            Text("00:00")
+                .font(.system(size: 62, weight: .light).monospacedDigit())
+                .tracking(-2.2)
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            Text(countdownText(seconds: seconds))
+                .font(.system(size: 62, weight: .light).monospacedDigit())
+                .tracking(-2.2)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .foregroundStyle(FocuswardPalette.ink)
+                .contentTransition(.numericText(countsDown: countsDown))
+                .animation(.snappy, value: seconds)
+        }
     }
 }
 
@@ -267,12 +289,18 @@ private struct DurationPicker: View {
                 model.selectDuration(option)
             }
         } label: {
-            Text(title)
-                .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
-                .tracking(-0.15)
-                .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6.5)
+            StableWeightText(
+                text: title,
+                size: 12.5,
+                weight: isSelected ? .medium : .regular,
+                tracking: -0.15,
+                monospacedDigit: true,
+                alignment: .center
+            )
+            .lineLimit(1)
+            .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6.5)
                 .background {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)

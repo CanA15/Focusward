@@ -63,6 +63,44 @@ struct SurfaceCard<Content: View>: View {
     }
 }
 
+struct StableWeightText: View {
+    let text: String
+    let size: CGFloat
+    let weight: Font.Weight
+    var maxWeight: Font.Weight = .medium
+    var tracking: CGFloat = 0
+    var monospacedDigit: Bool = false
+    var alignment: Alignment = .leading
+    var allowsTextSelection: Bool = false
+
+    private func font(weight: Font.Weight) -> Font {
+        let base = Font.system(size: size, weight: weight)
+        return monospacedDigit ? base.monospacedDigit() : base
+    }
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            Text(text)
+                .font(font(weight: maxWeight))
+                .tracking(tracking)
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
+            if allowsTextSelection {
+                Text(text)
+                    .font(font(weight: weight))
+                    .tracking(tracking)
+                    .textSelection(.enabled)
+            } else {
+                Text(text)
+                    .font(font(weight: weight))
+                    .tracking(tracking)
+            }
+        }
+    }
+}
+
 struct StatusPill: View {
     let text: String
     let isActive: Bool
@@ -75,7 +113,8 @@ struct StatusPill: View {
                 .shadow(color: isActive ? FocuswardPalette.activeDotGlow : .clear, radius: 3)
                 .accessibilityHidden(true)
             Text(text)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .lineLimit(1)
                 .foregroundStyle(isActive ? FocuswardPalette.ink : FocuswardPalette.muted)
         }
         .padding(.horizontal, 9)
@@ -198,10 +237,11 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
                 .tracking(-0.3)
                 .foregroundStyle(FocuswardPalette.ink)
             message()
-                .font(.system(size: 13))
+                .font(.system(size: 13).monospacedDigit())
                 .foregroundStyle(FocuswardPalette.muted)
                 .padding(.top, 8)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 34, alignment: .topLeading)
 
             HairlineRule()
                 .padding(.vertical, 20)
@@ -360,6 +400,7 @@ struct WebsiteRow: View {
                 RemoveButton(domain: domain, action: onRemove)
             }
         }
+        .frame(minHeight: 22)
         .padding(.horizontal, 8)
         .padding(.vertical, 9.5)
         .background(

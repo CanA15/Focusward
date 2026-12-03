@@ -55,29 +55,23 @@ struct DailyLimitsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 SurfaceCard(cornerRadius: 16, horizontalPadding: 24, verticalPadding: 20) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .center, spacing: 16) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Daily Limits")
-                                    .font(.system(size: 20, weight: .semibold))
-                                    .tracking(-0.4)
-                                    .foregroundStyle(FocuswardPalette.ink)
-                                Text(summarySubtitle)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(FocuswardPalette.muted)
-                            }
-                            Spacer(minLength: 12)
-                            Toggle("Daily Limits", isOn: activeBinding)
-                                .labelsHidden()
-                                .toggleStyle(MinimalToggleStyle())
-                                .disabled(!model.canActivateDailyLimits && !model.dailyLimits.isActive)
+                    HStack(alignment: .center, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Daily Limits")
+                                .font(.system(size: 20, weight: .semibold))
+                                .tracking(-0.4)
+                                .foregroundStyle(FocuswardPalette.ink)
+                            Text(summarySubtitle)
+                                .font(.system(size: 12).monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .foregroundStyle(FocuswardPalette.muted)
                         }
-
-                        if let noticeMessage {
-                            Text(noticeMessage)
-                                .font(.system(size: 12))
-                                .foregroundStyle(FocuswardPalette.danger)
-                        }
+                        Spacer(minLength: 12)
+                        Toggle("Daily Limits", isOn: activeBinding)
+                            .labelsHidden()
+                            .toggleStyle(MinimalToggleStyle())
+                            .disabled(!model.canActivateDailyLimits && !model.dailyLimits.isActive)
                     }
                 }
 
@@ -134,9 +128,10 @@ struct DailyLimitsView: View {
                     }
                 }
 
-                Text(websitesFooter)
+                Text(noticeMessage ?? websitesFooter)
                     .font(.system(size: 11.5))
-                    .foregroundStyle(FocuswardPalette.muted)
+                    .foregroundStyle(noticeMessage != nil ? FocuswardPalette.danger : FocuswardPalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
             }
             .frame(maxWidth: 604, alignment: .leading)
@@ -207,11 +202,15 @@ private struct DailyLimitRow: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(site.domain)
-                        .font(.system(size: 13.5, weight: site.activeBreak != nil ? .medium : .regular))
-                        .tracking(-0.15)
-                        .foregroundStyle(isOutOfBreakTime && model.dailyLimits.isActive ? FocuswardPalette.muted : FocuswardPalette.ink)
-                        .textSelection(.enabled)
+                    StableWeightText(
+                        text: site.domain,
+                        size: 13.5,
+                        weight: site.activeBreak != nil ? .medium : .regular,
+                        tracking: -0.15,
+                        allowsTextSelection: true
+                    )
+                    .lineLimit(1)
+                    .foregroundStyle(isOutOfBreakTime && model.dailyLimits.isActive ? FocuswardPalette.muted : FocuswardPalette.ink)
 
                     if let activeBreak = site.activeBreak {
                         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -221,7 +220,7 @@ private struct DailyLimitRow: View {
                         }
                     } else {
                         Text(idleStatusText)
-                            .font(.system(size: 12))
+                            .font(.system(size: 12).monospacedDigit())
                             .foregroundStyle(FocuswardPalette.muted)
                     }
                 }
@@ -244,21 +243,15 @@ private struct DailyLimitRow: View {
                     Button {
                         withAnimation(.snappy) { model.endDailyBreak(for: site.domain) }
                     } label: {
-                        Text("End break →")
-                            .font(.system(size: 11.5, weight: .medium))
+                        DailyBreakActionLabel(title: "End break →")
                             .foregroundStyle(FocuswardPalette.buttonForeground)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
                             .background(FocuswardPalette.buttonBackground, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 } else if model.canStartDailyBreak(for: site.domain) {
                     Button(action: onTakeBreak) {
-                        Text("Take a break →")
-                            .font(.system(size: 11.5, weight: .medium))
+                        DailyBreakActionLabel(title: "Take a break →")
                             .foregroundStyle(FocuswardPalette.ink)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
                             .background(FocuswardPalette.pillBackground, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -269,6 +262,7 @@ private struct DailyLimitRow: View {
                         .accessibilityHidden(true)
                 }
             }
+            .frame(minHeight: 24)
 
             if model.dailyLimits.isActive {
                 HairlineProgressBar(
@@ -296,6 +290,24 @@ private struct DailyLimitRow: View {
 
     private func remove() {
         withAnimation(.snappy) { model.removeDailyLimit(for: site.domain) }
+    }
+}
+
+private struct DailyBreakActionLabel: View {
+    let title: String
+
+    var body: some View {
+        ZStack {
+            Text("Take a break →")
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            Text(title)
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
     }
 }
 
@@ -347,7 +359,7 @@ private struct BreakRequestSheet: View {
                 .tracking(-0.3)
                 .foregroundStyle(FocuswardPalette.ink)
             Text("\(site?.remainingMinutes ?? 0) min of break time left today")
-                .font(.system(size: 12))
+                .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(FocuswardPalette.muted)
                 .padding(.top, 4)
 
@@ -395,11 +407,17 @@ private struct BreakRequestSheet: View {
                     Button {
                         withAnimation(.snappy(duration: 0.2)) { breakMinutes = minutes }
                     } label: {
-                        Text(label)
-                            .font(.system(size: 12.5, weight: isSelected ? .medium : .regular))
-                            .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6.5)
+                        StableWeightText(
+                            text: label,
+                            size: 12.5,
+                            weight: isSelected ? .medium : .regular,
+                            monospacedDigit: true,
+                            alignment: .center
+                        )
+                        .lineLimit(1)
+                        .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6.5)
                             .background {
                                 if isSelected {
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -419,7 +437,7 @@ private struct BreakRequestSheet: View {
             )
 
             Text(afterBreakText)
-                .font(.system(size: 12))
+                .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(FocuswardPalette.muted)
                 .padding(.top, 12)
                 .padding(.bottom, 22)
@@ -434,11 +452,11 @@ private struct BreakRequestSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             if let site {
                 Text("You took \(breakCountText(site.breakCount)) on \(site.domain) today. You used \(site.usedMinutes) of \(site.allowanceMinutes) minutes.")
-                    .font(.system(size: 13))
+                    .font(.system(size: 13).monospacedDigit())
                     .foregroundStyle(FocuswardPalette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(afterBreakText)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(FocuswardPalette.muted)
                     .padding(.top, 8)
                     .padding(.bottom, 22)
@@ -458,16 +476,11 @@ private struct BreakRequestSheet: View {
                 foreground: FocuswardPalette.buttonForeground,
                 action: startBreak
             )
-            Text(HoldToConfirmButton.instruction)
+            Text(failure ?? HoldToConfirmButton.instruction)
                 .font(.system(size: 12))
-                .foregroundStyle(FocuswardPalette.muted)
+                .foregroundStyle(failure != nil ? FocuswardPalette.danger : FocuswardPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-
-            if let failure {
-                Text(failure)
-                    .font(.system(size: 12))
-                    .foregroundStyle(FocuswardPalette.danger)
-            }
+                .frame(minHeight: 32, alignment: .topLeading)
 
             HStack {
                 Spacer()

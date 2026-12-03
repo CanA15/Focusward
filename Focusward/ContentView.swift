@@ -65,10 +65,14 @@ private struct Sidebar: View {
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(activeSection == .focusSession ? FocuswardPalette.ink : FocuswardPalette.muted)
                                 .frame(width: 16)
-                            Text(FocuswardSection.focusSession.rawValue)
-                                .font(.system(size: 13, weight: activeSection == .focusSession ? .medium : .regular))
-                                .tracking(-0.15)
-                                .foregroundStyle(activeSection == .focusSession ? FocuswardPalette.ink : FocuswardPalette.muted)
+                            StableWeightText(
+                                text: FocuswardSection.focusSession.rawValue,
+                                size: 13,
+                                weight: activeSection == .focusSession ? .medium : .regular,
+                                tracking: -0.15
+                            )
+                            .lineLimit(1)
+                            .foregroundStyle(activeSection == .focusSession ? FocuswardPalette.ink : FocuswardPalette.muted)
                             Spacer()
                             if model.isSessionActive {
                                 SidebarBadge(text: countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
@@ -86,10 +90,14 @@ private struct Sidebar: View {
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(activeSection == .dailyLimits ? FocuswardPalette.ink : FocuswardPalette.muted)
                             .frame(width: 16)
-                        Text(FocuswardSection.dailyLimits.rawValue)
-                            .font(.system(size: 13, weight: activeSection == .dailyLimits ? .medium : .regular))
-                            .tracking(-0.15)
-                            .foregroundStyle(activeSection == .dailyLimits ? FocuswardPalette.ink : FocuswardPalette.muted)
+                        StableWeightText(
+                            text: FocuswardSection.dailyLimits.rawValue,
+                            size: 13,
+                            weight: activeSection == .dailyLimits ? .medium : .regular,
+                            tracking: -0.15
+                        )
+                        .lineLimit(1)
+                        .foregroundStyle(activeSection == .dailyLimits ? FocuswardPalette.ink : FocuswardPalette.muted)
                         Spacer()
                         if model.dailyLimits.isActive {
                             SidebarBadge(text: "On")
@@ -124,6 +132,7 @@ private struct SidebarNavButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label()
+                .frame(minHeight: 20)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 8)
                 .background(

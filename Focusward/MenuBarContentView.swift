@@ -62,11 +62,17 @@ struct MenuBarContentView: View {
                                 model.selectDuration(.preset(minutes))
                             }
                         } label: {
-                            Text(FocusDuration.compactLabel(totalMinutes: minutes))
-                                .font(.system(size: 11.5, weight: isSelected ? .medium : .regular))
-                                .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
+                            StableWeightText(
+                                text: FocusDuration.compactLabel(totalMinutes: minutes),
+                                size: 11.5,
+                                weight: isSelected ? .medium : .regular,
+                                monospacedDigit: true,
+                                alignment: .center
+                            )
+                            .lineLimit(1)
+                            .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
                                 .background {
                                     if isSelected {
                                         RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -99,7 +105,8 @@ struct MenuBarContentView: View {
                             Text("→")
                         }
                     }
-                    .font(.system(size: 12.5, weight: model.canStartSession ? .medium : .regular))
+                    .font(.system(size: 12.5, weight: model.canStartSession ? .medium : .regular).monospacedDigit())
+                    .lineLimit(1)
                     .foregroundStyle(model.canStartSession ? FocuswardPalette.buttonForeground : FocuswardPalette.muted)
                     .frame(maxWidth: .infinity, alignment: model.canStartSession ? .leading : .center)
                     .padding(.horizontal, 14)
@@ -139,6 +146,7 @@ struct MenuBarContentView: View {
                         .foregroundStyle(FocuswardPalette.faint)
                 }
             }
+            .frame(minHeight: 22)
         }
     }
 
@@ -153,18 +161,29 @@ struct MenuBarContentView: View {
                         Spacer()
                         if let end = model.sessionEnd {
                             Text(endText(for: end))
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 11.5).monospacedDigit())
                         }
                     }
                     .foregroundStyle(FocuswardPalette.muted)
 
                     TimelineView(.periodic(from: .now, by: 1)) { context in
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
-                                .font(.system(size: 34, weight: .light).monospacedDigit())
-                                .tracking(-1.2)
-                                .foregroundStyle(FocuswardPalette.ink)
-                                .padding(.top, 5)
+                            ZStack(alignment: .leading) {
+                                Text("00:00")
+                                    .font(.system(size: 34, weight: .light).monospacedDigit())
+                                    .tracking(-1.2)
+                                    .hidden()
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+
+                                Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
+                                    .font(.system(size: 34, weight: .light).monospacedDigit())
+                                    .tracking(-1.2)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                    .foregroundStyle(FocuswardPalette.ink)
+                            }
+                            .padding(.top, 5)
 
                             HairlineProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
                         }
@@ -181,7 +200,7 @@ struct MenuBarContentView: View {
                             .font(.system(size: 11.5, weight: .medium))
                         Spacer()
                         Text(countText(model.dailyLimits.sites.count, singular: "website"))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 11.5).monospacedDigit())
                     }
                     .foregroundStyle(FocuswardPalette.muted)
 
