@@ -34,6 +34,8 @@ struct BrowserScriptingSchema: Equatable, Sendable {
 }
 
 enum ScriptingDictionary {
+    static let maxDefinitionBytes = 1_048_576
+
     static func load(from applicationURL: URL) -> BrowserScriptingSchema? {
         var unmanagedData: Unmanaged<CFData>?
         let status = OSACopyScriptingDefinitionFromURL(applicationURL as CFURL, 0, &unmanagedData)
@@ -44,8 +46,9 @@ enum ScriptingDictionary {
         // Fall back to reading the bundled .sdef file directly if OSA cannot open it.
         guard
             let bundle = Bundle(url: applicationURL),
+            let resourcesDirectory = bundle.resourceURL,
             let definitionName = bundle.object(forInfoDictionaryKey: "OSAScriptingDefinition") as? String,
-            let resourceURL = bundle.resourceURL?.appendingPathComponent(definitionName),
+            let resourceURL = fallbackDefinitionURL(in: resourcesDirectory, named: definitionName),
             let data = try? Data(contentsOf: resourceURL)
         else {
             return nil
@@ -53,9 +56,37 @@ enum ScriptingDictionary {
         return parse(data)
     }
 
+    static func fallbackDefinitionURL(in resourcesDirectory: URL, named definitionName: String) -> URL? {
+        let trimmed = definitionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("/") else { return nil }
+
+        let rawCandidate = resourcesDirectory.appendingPathComponent(trimmed)
+        let resolvedRoot = resourcesDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let resolvedCandidate = rawCandidate.resolvingSymlinksInPath().standardizedFileURL
+        let rootPrefix = resolvedRoot.path.hasSuffix("/") ? resolvedRoot.path : resolvedRoot.path + "/"
+        guard resolvedCandidate.path.hasPrefix(rootPrefix) else { return nil }
+
+        guard
+            let rawValues = try? rawCandidate.resourceValues(forKeys: [.isSymbolicLinkKey]),
+            rawValues.isSymbolicLink != true,
+            let values = try? resolvedCandidate.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+            values.isRegularFile == true,
+            let fileSize = values.fileSize,
+            fileSize >= 0,
+            fileSize <= maxDefinitionBytes
+        else {
+            return nil
+        }
+
+        return resolvedCandidate
+    }
+
     static func parse(_ data: Data) -> BrowserScriptingSchema? {
+        guard data.count <= maxDefinitionBytes else { return nil }
         let delegate = ParserDelegate()
         let parser = XMLParser(data: data)
+        parser.shouldResolveExternalEntities = false
+        parser.externalEntityResolvingPolicy = .never
         parser.delegate = delegate
         guard parser.parse() else { return nil }
         return delegate.schema()

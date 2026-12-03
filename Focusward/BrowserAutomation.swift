@@ -117,6 +117,8 @@ final class BrowserAutomation: BrowserTabAutomation {
 // Apple Events wait for the browser, and a permission prompt can hold a request for a long time.
 // Each actor runs on its own queue, so waiting never blocks the main thread or another browser.
 actor AppleEventBrowserAutomation {
+    static let maxElementCount = 1_000
+
     struct SpaceScan: Equatable {
         let snapshots: [BrowserTabSnapshot]
         let emptySpaceWindowIndices: [Int]
@@ -522,6 +524,10 @@ actor AppleEventBrowserAutomation {
         }
     }
 
+    static func boundedElementCount(_ rawCount: Int32) -> Int {
+        min(max(0, Int(rawCount)), maxElementCount)
+    }
+
     private func elementCount(
         of objectClass: DescType,
         in container: NSAppleEventDescriptor,
@@ -533,7 +539,7 @@ actor AppleEventBrowserAutomation {
             [keyDirectObject: container, keyAEObjectClass: descriptor],
             to: target
         )
-        return max(0, Int(reply.int32Value))
+        return Self.boundedElementCount(reply.int32Value)
     }
 
     @discardableResult
@@ -581,8 +587,15 @@ actor AppleEventBrowserAutomation {
         return specifier
     }
 
+    private func positionDescriptor(for index: Int) throws -> NSAppleEventDescriptor {
+        guard let position = Int32(exactly: index), position >= 1 else {
+            throw requestError()
+        }
+        return NSAppleEventDescriptor(int32: position)
+    }
+
     private func windowSpecifier(at index: Int, schema: BrowserScriptingSchema) throws -> NSAppleEventDescriptor {
-        let position = NSAppleEventDescriptor(int32: Int32(index))
+        let position = try positionDescriptor(for: index)
         return try specifier(class: schema.windowClass, form: formAbsolutePosition, data: position, in: .null())
     }
 
@@ -591,7 +604,7 @@ actor AppleEventBrowserAutomation {
         in window: NSAppleEventDescriptor,
         spaceClass: DescType
     ) throws -> NSAppleEventDescriptor {
-        let position = NSAppleEventDescriptor(int32: Int32(index))
+        let position = try positionDescriptor(for: index)
         return try specifier(class: spaceClass, form: formAbsolutePosition, data: position, in: window)
     }
 
@@ -600,7 +613,7 @@ actor AppleEventBrowserAutomation {
         in container: NSAppleEventDescriptor,
         schema: BrowserScriptingSchema
     ) throws -> NSAppleEventDescriptor {
-        let position = NSAppleEventDescriptor(int32: Int32(index))
+        let position = try positionDescriptor(for: index)
         return try specifier(class: schema.tabClass, form: formAbsolutePosition, data: position, in: container)
     }
 

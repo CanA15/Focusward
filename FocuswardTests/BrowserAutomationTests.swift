@@ -115,6 +115,16 @@ final class BrowserAutomationTests: XCTestCase {
         XCTAssertEqual(SupportedBrowser.firefox.bundleIdentifier, "org.mozilla.firefox")
     }
 
+    func testClampsAppleEventElementCountsToSafeBounds() {
+        XCTAssertEqual(AppleEventBrowserAutomation.boundedElementCount(-5), 0)
+        XCTAssertEqual(AppleEventBrowserAutomation.boundedElementCount(0), 0)
+        XCTAssertEqual(AppleEventBrowserAutomation.boundedElementCount(12), 12)
+        XCTAssertEqual(
+            AppleEventBrowserAutomation.boundedElementCount(Int32.max),
+            AppleEventBrowserAutomation.maxElementCount
+        )
+    }
+
     // Browsers reply with "missing value" ('msng') for a tab that has no URL.
     private let missingValue: OSType = 0x6D73_6E67
 

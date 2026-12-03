@@ -134,4 +134,57 @@ final class ScriptingDictionaryTests: XCTestCase {
             XCTAssertEqual(ScriptingDictionary.load(from: chromeURL), BrowserScriptingSchema.chrome)
         }
     }
+
+    func testValidatesFallbackDefinitionPathAndSize() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FocuswardSdefTests-\(UUID().uuidString)", isDirectory: true)
+        let resources = tempRoot.appendingPathComponent("Resources", isDirectory: true)
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let validFile = resources.appendingPathComponent("Browser.sdef")
+        try Data("<dictionary/>".utf8).write(to: validFile)
+
+        let outsideFile = tempRoot.appendingPathComponent("Outside.sdef")
+        try Data("<dictionary/>".utf8).write(to: outsideFile)
+
+        let symlinkFile = resources.appendingPathComponent("Link.sdef")
+        try FileManager.default.createSymbolicLink(at: symlinkFile, withDestinationURL: outsideFile)
+
+        let oversizedFile = resources.appendingPathComponent("Huge.sdef")
+        try Data(count: ScriptingDictionary.maxDefinitionBytes + 1).write(to: oversizedFile)
+
+        XCTAssertEqual(
+            ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "Browser.sdef"),
+            validFile.resolvingSymlinksInPath().standardizedFileURL
+        )
+        XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: ""))
+        XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "../Outside.sdef"))
+        XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "/etc/hosts"))
+        XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "Link.sdef"))
+        XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "Huge.sdef"))
+    }
+
+    func testRejectsOversizedDataAndDoesNotResolveExternalEntities() throws {
+        XCTAssertNil(ScriptingDictionary.parse(Data(count: ScriptingDictionary.maxDefinitionBytes + 1)))
+
+        let tempFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FocuswardXXE-\(UUID().uuidString).txt")
+        try Data("pURL".utf8).write(to: tempFile)
+        addTeardownBlock { try? FileManager.default.removeItem(at: tempFile) }
+
+        let xxeXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE dictionary [
+          <!ENTITY urlCode SYSTEM "\(tempFile.absoluteString)">
+        ]>
+        <dictionary>
+          <suite name="Test" code="test">
+            <class name="window" code="cwin"><element type="tab"/></class>
+            <class name="tab" code="bTab"><property name="URL" code="&urlCode;" type="text"/></class>
+          </suite>
+        </dictionary>
+        """
+        XCTAssertNil(ScriptingDictionary.parse(Data(xxeXML.utf8)))
+    }
 }
