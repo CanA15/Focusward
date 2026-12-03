@@ -18,7 +18,7 @@ Focusward must not require or contact a backend. The application bundle contains
 
 ## Confirm and hold
 
-To end a timed session early, the user confirms and then holds a button for 5 seconds. Daily Limits use the same steps to start a break and to turn off Daily Limits. A long press has no keyboard equivalent, so a keyboard-only user cannot complete these steps.
+To end a timed session early or turn off Daily Limits, the user confirms and then holds a button for 30 seconds. To start a Daily Limits break, the user confirms and holds a button for 5 seconds. A long press has no keyboard equivalent, so a keyboard-only user cannot complete these steps.
 
 While a timed session or Daily Limits are active, an ordinary quit is refused. A logout, restart, or shutdown can still quit Focusward.
 
@@ -28,7 +28,7 @@ Daily Limits are independent from timed sessions. The user can activate either f
 
 While Daily Limits are active, every listed website is blocked. Each website has a separate daily break time. A break opens one website for a length that the user selects, up to the break time left for that day.
 
-To start a break, the user selects the length, confirms, and then holds a button for 5 seconds. To turn off Daily Limits, the user confirms and holds the same button.
+To start a break, the user selects the length, confirms, and then holds a button for 5 seconds. To turn off Daily Limits, the user confirms and holds a button for 30 seconds.
 
 A break uses clock time. Time counts while browsers are in the background, while the Mac sleeps, and while Focusward is not running. A break reserves its full length when it starts. If the user ends a break early, Focusward charges the time used, rounded up to whole minutes.
 

@@ -19,7 +19,7 @@ Focusward is a free, local-only website blocker for macOS. It supports Safari, G
 - Resets daily break time at local midnight.
 - Local animated halftone Bosphorus shield page with automatic Light/Dark mode, reduced-motion support, and no remote resources.
 - Menu bar popover for starting sessions, monitoring countdowns, and ending active breaks quickly.
-- Ends a session early only after a confirmation and a 5-second hold.
+- Ends a session early or turns off Daily Limits only after a confirmation and a 30-second hold.
 - Local session recovery after relaunching the app.
 - Local daily-limit recovery after relaunching the app.
 - Universal `arm64` and `x86_64` build.

@@ -476,7 +476,7 @@ private struct BreakRequestSheet: View {
                 foreground: FocuswardPalette.buttonForeground,
                 action: startBreak
             )
-            Text(failure ?? HoldToConfirmButton.instruction)
+            Text(failure ?? HoldToConfirmButton.instruction(for: HoldToConfirmButton.defaultDuration))
                 .font(.system(size: 12))
                 .foregroundStyle(failure != nil ? FocuswardPalette.danger : FocuswardPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)

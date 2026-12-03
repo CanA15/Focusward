@@ -261,6 +261,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
     let holdTitle: String
     let holdButtonTitle: String
     let cancelTitle: String
+    let holdDuration: TimeInterval
     @ViewBuilder let message: () -> Message
     let onConfirm: () -> Void
     @State private var step = Step.confirm
@@ -270,6 +271,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
         holdTitle: String,
         holdButtonTitle: String,
         cancelTitle: String,
+        holdDuration: TimeInterval = HoldToConfirmButton.stopDuration,
         @ViewBuilder message: @escaping () -> Message,
         onConfirm: @escaping () -> Void
     ) {
@@ -277,6 +279,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
         self.holdTitle = holdTitle
         self.holdButtonTitle = holdButtonTitle
         self.cancelTitle = cancelTitle
+        self.holdDuration = holdDuration
         self.message = message
         self.onConfirm = onConfirm
     }
@@ -330,11 +333,15 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
             }
         case .hold:
             VStack(alignment: .leading, spacing: 12) {
-                HoldToConfirmButton(title: holdButtonTitle, tint: FocuswardPalette.danger) {
+                HoldToConfirmButton(
+                    title: holdButtonTitle,
+                    tint: FocuswardPalette.danger,
+                    duration: holdDuration
+                ) {
                     onConfirm()
                     dismiss()
                 }
-                Text(HoldToConfirmButton.instruction)
+                Text(HoldToConfirmButton.instruction(for: holdDuration))
                     .font(.system(size: 12))
                     .foregroundStyle(FocuswardPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -354,19 +361,32 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
 
 // A long press has no keyboard equivalent. See docs/ARCHITECTURE.md.
 struct HoldToConfirmButton: View {
-    static let duration: TimeInterval = 5
-    static let instruction = "Hold the button for \(Int(duration)) seconds. If you release it early, the progress resets."
+    static let defaultDuration: TimeInterval = 5
+    static let stopDuration: TimeInterval = 30
+
+    static func instruction(for duration: TimeInterval) -> String {
+        let seconds = max(1, Int(duration.rounded()))
+        return "Hold the button for \(seconds) second\(seconds == 1 ? "" : "s"). If you release it early, the progress resets."
+    }
 
     let title: String
     let tint: Color
     var foreground: Color = .white
+    var duration: TimeInterval = defaultDuration
     let action: () -> Void
     @State private var pressStart: Date?
 
-    init(title: String, tint: Color, foreground: Color = .white, action: @escaping () -> Void) {
+    init(
+        title: String,
+        tint: Color,
+        foreground: Color = .white,
+        duration: TimeInterval = defaultDuration,
+        action: @escaping () -> Void
+    ) {
         self.title = title
         self.tint = tint
         self.foreground = foreground
+        self.duration = duration
         self.action = action
     }
 
@@ -396,26 +416,26 @@ struct HoldToConfirmButton: View {
                             .scaleEffect(x: pressStart == nil ? 0 : 1, anchor: .leading)
                             // Only the fill animates. Text changes at once.
                             .animation(
-                                pressStart == nil ? .easeOut(duration: 0.2) : .linear(duration: Self.duration),
+                                pressStart == nil ? .easeOut(duration: 0.2) : .linear(duration: duration),
                                 value: pressStart
                             )
                     }
                     .clipShape(Capsule())
             }
             .contentShape(Capsule())
-            .onLongPressGesture(minimumDuration: Self.duration, maximumDistance: 40) {
+            .onLongPressGesture(minimumDuration: duration, maximumDistance: 40) {
                 action()
             } onPressingChanged: { pressing in
                 pressStart = pressing ? Date() : nil
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(title)
-            .accessibilityHint("Press and hold for \(Int(Self.duration)) seconds.")
+            .accessibilityHint("Press and hold for \(max(1, Int(duration.rounded()))) seconds.")
             .accessibilityAddTraits(.isButton)
     }
 
     private func secondsLeft(since pressStart: Date, at date: Date) -> Int {
-        max(1, Int((Self.duration - date.timeIntervalSince(pressStart)).rounded(.up)))
+        max(1, Int((duration - date.timeIntervalSince(pressStart)).rounded(.up)))
     }
 }
 
