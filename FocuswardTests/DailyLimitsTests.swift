@@ -4,7 +4,7 @@ import XCTest
 final class DailyLimitsTests: XCTestCase {
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        calendar.timeZone = TimeZone.gmt
         return calendar
     }
 
@@ -238,6 +238,45 @@ final class DailyLimitsTests: XCTestCase {
         XCTAssertEqual(site.breakCount, 0)
     }
 
+    func testClampsOutOfBoundsDecodedDailyLimitValues() throws {
+        let start = try date(2026, 8, 27, 10, 0)
+        let saved = CorruptDailyLimits(
+            isActive: true,
+            periodStart: calendar.startOfDay(for: start),
+            sites: [
+                CorruptDailyLimitSite(
+                    domain: "youtube.com",
+                    allowanceMinutes: Int.max,
+                    usedSeconds: .infinity,
+                    activeBreak: DailyBreak(start: start, end: Date(timeIntervalSince1970: 1e20)),
+                    breakCount: -4
+                ),
+                CorruptDailyLimitSite(
+                    domain: "reddit.com",
+                    allowanceMinutes: -10,
+                    usedSeconds: -50,
+                    activeBreak: nil,
+                    breakCount: 0
+                ),
+            ]
+        )
+        let data = try PropertyListEncoder().encode(saved)
+
+        let limits = try PropertyListDecoder().decode(DailyLimits.self, from: data)
+
+        let youtube = try XCTUnwrap(limits.site(for: "youtube.com"))
+        XCTAssertEqual(youtube.allowanceMinutes, DailyLimits.allowanceRange.upperBound)
+        XCTAssertEqual(youtube.usedSeconds, 0)
+        XCTAssertEqual(youtube.remainingMinutes, DailyLimits.allowanceRange.upperBound)
+        XCTAssertEqual(youtube.breakCount, 0)
+        XCTAssertEqual(youtube.activeBreak?.secondsLeft(at: start), Int.max)
+
+        let reddit = try XCTUnwrap(limits.site(for: "reddit.com"))
+        XCTAssertEqual(reddit.allowanceMinutes, DailyLimits.allowanceRange.lowerBound)
+        XCTAssertEqual(reddit.usedSeconds, 0)
+        XCTAssertEqual(reddit.remainingMinutes, DailyLimits.allowanceRange.lowerBound)
+    }
+
     private func limits(
         sites: [String: Int],
         at date: Date,
@@ -290,4 +329,18 @@ private struct LegacyDailyLimitSite: Encodable {
     let allowanceMinutes: Int
     let usedSeconds: TimeInterval
     let blockedSince: Date?
+}
+
+private struct CorruptDailyLimits: Encodable {
+    let isActive: Bool
+    let periodStart: Date
+    let sites: [CorruptDailyLimitSite]
+}
+
+private struct CorruptDailyLimitSite: Encodable {
+    let domain: String
+    let allowanceMinutes: Int
+    let usedSeconds: TimeInterval
+    let activeBreak: DailyBreak?
+    let breakCount: Int
 }

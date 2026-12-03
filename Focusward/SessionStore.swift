@@ -72,7 +72,10 @@ final class SessionStore {
 
     private func date(forKey key: String) -> Date? {
         let timestamp = defaults.double(forKey: key)
-        return timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
+        guard timestamp.isFinite, timestamp > 0, timestamp < Double(Int.max) else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: timestamp)
     }
 
     private func set(_ date: Date?, forKey key: String) {

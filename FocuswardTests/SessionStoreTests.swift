@@ -70,6 +70,17 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: "unreadableDailyLimits"), unreadable)
     }
 
+    func testIgnoresNonFiniteOrOutOfRangeSessionTimestamps() throws {
+        let defaults = try makeDefaults()
+        let store = SessionStore(defaults: defaults)
+
+        defaults.set(Double.infinity, forKey: "sessionStart")
+        defaults.set(1e25, forKey: "sessionEnd")
+
+        XCTAssertNil(store.sessionStart)
+        XCTAssertNil(store.sessionEnd)
+    }
+
     private func makeDefaults() throws -> UserDefaults {
         let suiteName = "FocuswardTests.\(UUID().uuidString)"
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }

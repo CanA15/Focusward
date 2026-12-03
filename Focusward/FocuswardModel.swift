@@ -145,7 +145,10 @@ final class FocuswardModel {
 
     func sessionSecondsLeft(at date: Date) -> Int {
         guard let sessionEnd else { return 0 }
-        return max(0, Int(sessionEnd.timeIntervalSince(date)))
+        let remaining = sessionEnd.timeIntervalSince(date)
+        guard remaining.isFinite, remaining > 0 else { return 0 }
+        guard remaining < Double(Int.max) else { return Int.max }
+        return Int(remaining)
     }
 
     func sessionProgress(at date: Date) -> Double? {
@@ -409,8 +412,16 @@ final class FocuswardModel {
             throw ShieldPageError()
         }
 
+        let rawEndSeconds = blockEnd.timeIntervalSince1970
+        let endSeconds: Int
+        if rawEndSeconds.isFinite, rawEndSeconds > 0 {
+            endSeconds = rawEndSeconds < Double(Int.max) ? Int(rawEndSeconds) : Int.max
+        } else {
+            endSeconds = 0
+        }
+
         var queryItems = [
-            URLQueryItem(name: "end", value: String(Int(blockEnd.timeIntervalSince1970))),
+            URLQueryItem(name: "end", value: String(endSeconds)),
             URLQueryItem(name: "host", value: hostname),
             URLQueryItem(name: "mode", value: mode),
         ]

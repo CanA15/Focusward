@@ -5,7 +5,11 @@ struct DailyBreak: Codable, Equatable {
     let end: Date
 
     func secondsLeft(at date: Date) -> Int {
-        max(0, Int(ceil(end.timeIntervalSince(date))))
+        let remaining = end.timeIntervalSince(date)
+        guard remaining.isFinite, remaining > 0 else { return 0 }
+        let ceiling = ceil(remaining)
+        guard ceiling < Double(Int.max) else { return Int.max }
+        return Int(ceiling)
     }
 }
 
@@ -47,7 +51,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
 
     init(domain: String, allowanceMinutes: Int) {
         self.domain = domain
-        self.allowanceMinutes = allowanceMinutes
+        self.allowanceMinutes = DailyLimits.clampedAllowance(allowanceMinutes)
         usedSeconds = 0
         activeBreak = nil
         breakCount = 0
@@ -57,10 +61,14 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         domain = try container.decode(String.self, forKey: .domain)
-        allowanceMinutes = try container.decode(Int.self, forKey: .allowanceMinutes)
-        usedSeconds = max(0, try container.decode(TimeInterval.self, forKey: .usedSeconds))
+        allowanceMinutes = DailyLimits.clampedAllowance(
+            try container.decode(Int.self, forKey: .allowanceMinutes)
+        )
+        let decodedUsedSeconds = try container.decode(TimeInterval.self, forKey: .usedSeconds)
+        let maxUsedSeconds = TimeInterval(allowanceMinutes * 60)
+        usedSeconds = decodedUsedSeconds.isFinite ? min(max(0, decodedUsedSeconds), maxUsedSeconds) : 0
         activeBreak = try container.decodeIfPresent(DailyBreak.self, forKey: .activeBreak)
-        breakCount = try container.decodeIfPresent(Int.self, forKey: .breakCount) ?? 0
+        breakCount = max(0, try container.decodeIfPresent(Int.self, forKey: .breakCount) ?? 0)
     }
 
     func remainingMinutes(afterBreakOf minutes: Int) -> Int {
@@ -68,7 +76,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
     }
 
     mutating func startBreak(minutes: Int, at date: Date) -> Bool {
-        let length = TimeInterval(minutes * 60)
+        let length = TimeInterval(minutes) * 60
         guard activeBreak == nil, minutes > 0, length <= remainingSeconds else {
             return false
         }
@@ -83,9 +91,13 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
     mutating func endBreak(at date: Date) {
         guard let activeBreak else { return }
         let length = activeBreak.end.timeIntervalSince(activeBreak.start)
+        guard length.isFinite, length > 0 else {
+            self.activeBreak = nil
+            return
+        }
         let elapsed = min(max(date.timeIntervalSince(activeBreak.start), 0), length)
         let charged = (elapsed / 60).rounded(.up) * 60
-        usedSeconds -= length - min(charged, length)
+        usedSeconds = max(0, usedSeconds - (length - min(charged, length)))
         self.activeBreak = nil
     }
 
