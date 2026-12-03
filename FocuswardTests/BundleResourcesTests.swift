@@ -23,4 +23,12 @@ final class BundleResourcesTests: XCTestCase {
         XCTAssertTrue(html.contains("No break time left today"))
         XCTAssertTrue(html.contains("You can take a break after the focus session ends."))
     }
+
+    func testShieldPageAvoidsInnerHTMLAndGuardsInvalidEnd() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "blocked", withExtension: "html"))
+        let html = try String(contentsOf: url, encoding: .utf8)
+
+        XCTAssertFalse(html.contains("innerHTML"))
+        XCTAssertTrue(html.contains("Number.isFinite"))
+    }
 }

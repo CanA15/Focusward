@@ -331,6 +331,30 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertNil(try store.loadDailyLimits()?.site(for: "youtube.com")?.activeBreak)
     }
 
+    func testPercentEncodesShieldFragmentParameters() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let browsers = FakeBrowsers(urls: ["https://a&mode=daily&left=99.youtube.com/"])
+        let model = try makeModel(browsers: browsers, now: { start })
+        model.draftDomain = "youtube.com"
+        model.addDraftDomain()
+        model.startSession()
+
+        await model.monitorBrowsers(at: start)
+
+        let redirects = await browsers.redirects
+        let destination = try XCTUnwrap(redirects.first?.destination)
+        var parser = URLComponents()
+        parser.percentEncodedQuery = try XCTUnwrap(
+            URLComponents(url: destination, resolvingAgainstBaseURL: false)?.percentEncodedFragment
+        )
+        let items = Dictionary(
+            uniqueKeysWithValues: (parser.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+        )
+        XCTAssertEqual(items["mode"], "session")
+        XCTAssertNil(items["left"])
+        XCTAssertEqual(items["host"], "a&mode=daily&left=99.youtube.com")
+    }
+
     private func makeModel(
         browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }

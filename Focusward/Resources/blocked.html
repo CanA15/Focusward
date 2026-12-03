@@ -359,23 +359,23 @@
         card.classList.remove("daily", "finished");
 
         const params = new URLSearchParams(location.hash.slice(1));
-        const end = Number(params.get("end")) * 1000;
+        const rawEnd = Number(params.get("end"));
+        const end = Number.isFinite(rawEnd) && rawEnd > 0 ? rawEnd * 1000 : NaN;
         const host = params.get("host");
         const mode = params.get("mode");
-        const breakMinutesLeft = Number(params.get("left"));
+        const rawBreakMinutesLeft = Number(params.get("left"));
+        const breakMinutesLeft = Number.isFinite(rawBreakMinutesLeft) ? rawBreakMinutesLeft : 0;
         const isBreakBlockedBySession = params.get("session") === "1";
 
         hostEl.textContent = host || "This website";
         document.title = host ? `${host} is blocked` : "Blocked by Focusward";
         status.textContent = "Focus session active";
         reason.textContent = "is blocked during your focus session.";
-        ends.innerHTML = "&nbsp;";
+        timer.textContent = "--:--";
+        ends.textContent = "\u00A0";
         message.textContent = "Stay with what matters. The website opens again when the session ends.";
 
-        const endDate = new Date(end);
-        const isToday = endDate.toDateString() === new Date().toDateString();
-        const endTime = endDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        const endDay = endDate.toLocaleDateString([], { month: "short", day: "numeric" });
+        const hasValidEnd = Number.isFinite(end);
         const hasBreakTime = mode === "daily" && breakMinutesLeft > 0;
 
         if (mode === "daily") {
@@ -393,7 +393,11 @@
             ends.textContent = "Break time resets at midnight";
             message.textContent = "You used all break time for this website today.";
           }
-        } else if (end) {
+        } else if (hasValidEnd) {
+          const endDate = new Date(end);
+          const isToday = endDate.toDateString() === new Date().toDateString();
+          const endTime = endDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+          const endDay = endDate.toLocaleDateString([], { month: "short", day: "numeric" });
           ends.textContent = isToday ? `Ends at ${endTime}` : `Ends ${endDay}, ${endTime}`;
         }
 
@@ -411,7 +415,7 @@
           }
         }
 
-        if (!hasBreakTime) {
+        if (!hasBreakTime && hasValidEnd) {
           updateTimer();
           if (!card.classList.contains("finished")) {
             timerInterval = setInterval(updateTimer, 1000);

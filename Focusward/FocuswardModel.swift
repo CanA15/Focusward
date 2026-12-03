@@ -409,14 +409,20 @@ final class FocuswardModel {
             throw ShieldPageError()
         }
 
-        var fragment = "end=\(Int(blockEnd.timeIntervalSince1970))&host=\(hostname)&mode=\(mode)"
+        var queryItems = [
+            URLQueryItem(name: "end", value: String(Int(blockEnd.timeIntervalSince1970))),
+            URLQueryItem(name: "host", value: hostname),
+            URLQueryItem(name: "mode", value: mode),
+        ]
         if let breakMinutesLeft {
-            fragment += "&left=\(breakMinutesLeft)"
+            queryItems.append(URLQueryItem(name: "left", value: String(breakMinutesLeft)))
         }
         if isBreakBlockedBySession {
-            fragment += "&session=1"
+            queryItems.append(URLQueryItem(name: "session", value: "1"))
         }
-        components.fragment = fragment
+        var fragmentEncoder = URLComponents()
+        fragmentEncoder.queryItems = queryItems
+        components.percentEncodedFragment = fragmentEncoder.percentEncodedQuery
         guard let url = components.url else { throw ShieldPageError() }
         return url
     }
