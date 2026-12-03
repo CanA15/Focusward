@@ -17,7 +17,7 @@ struct ContentView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FocuswardPalette.canvas)
+            .background(GlassCanvasBackground())
             .toolbarBackground(.hidden, for: .windowToolbar)
         }
     }
@@ -114,11 +114,23 @@ private struct Sidebar: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(FocuswardPalette.sidebar)
-        .overlay(alignment: .trailing) {
-            Rectangle()
-                .fill(FocuswardPalette.rule)
-                .frame(width: 1)
+        .background(GlassCanvasBackground(tint: FocuswardPalette.sidebarCanvas))
+        .overlay {
+            if #available(macOS 26.0, *) {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(FocuswardPalette.sidebarBorderGradient, lineWidth: 1)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            } else {
+                HStack(spacing: 0) {
+                    Spacer()
+                    Rectangle()
+                        .fill(FocuswardPalette.sidebarBorderGradient)
+                        .frame(width: 1)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -181,7 +193,7 @@ private struct ProtectionStatus: View {
                 .fill(FocuswardPalette.card)
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(FocuswardPalette.cardBorder, lineWidth: 1)
+                        .strokeBorder(FocuswardPalette.cardBorderGradient, lineWidth: 1)
                 }
         }
         .accessibilityElement(children: .combine)

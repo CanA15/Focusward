@@ -2,32 +2,52 @@ import AppKit
 import SwiftUI
 
 enum FocuswardPalette {
-    // Pure, refined monochrome macOS palette with layered neutral surfaces (zero color tinting).
-    static let canvas = adaptiveColor(light: (0.961, 0.961, 0.969, 1), dark: (0.067, 0.067, 0.071, 1))
-    static let sidebar = adaptiveColor(light: (0.925, 0.925, 0.937, 1), dark: (0.047, 0.047, 0.051, 1))
-    static let card = adaptiveColor(light: (1.000, 1.000, 1.000, 1), dark: (0.094, 0.094, 0.102, 1))
-    static let cardBorder = adaptiveColor(light: (0.000, 0.000, 0.000, 0.075), dark: (1.000, 1.000, 1.000, 0.085))
-    static let cardShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.065), dark: (0.000, 0.000, 0.000, 0.42))
-    static let segmentTrack = adaptiveColor(light: (0.000, 0.000, 0.000, 0.048), dark: (1.000, 1.000, 1.000, 0.055))
-    static let segmentSelected = adaptiveColor(light: (1.000, 1.000, 1.000, 1), dark: (0.153, 0.153, 0.165, 1))
-    static let segmentShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.09), dark: (0.000, 0.000, 0.000, 0.35))
-    static let pillBackground = adaptiveColor(light: (0.000, 0.000, 0.000, 0.055), dark: (1.000, 1.000, 1.000, 0.075))
-    static let rowHover = adaptiveColor(light: (0.000, 0.000, 0.000, 0.042), dark: (1.000, 1.000, 1.000, 0.055))
-    static let navSelected = adaptiveColor(light: (0.000, 0.000, 0.000, 0.065), dark: (1.000, 1.000, 1.000, 0.085))
+    // Translucent smoked/frosted monochrome glass palette inspired by translucent pane glass.
+    static let canvas = adaptiveColor(light: (0.945, 0.950, 0.960, 0.24), dark: (0.055, 0.055, 0.065, 0.34))
+    static let sidebarCanvas = adaptiveColor(light: (0.880, 0.885, 0.900, 0.32), dark: (0.025, 0.025, 0.033, 0.44))
+    static let card = adaptiveColor(light: (1.000, 1.000, 1.000, 0.26), dark: (1.000, 1.000, 1.000, 0.055))
+    private static let cardBorderTop = adaptiveColor(light: (0.000, 0.000, 0.000, 0.17), dark: (1.000, 1.000, 1.000, 0.18))
+    private static let cardBorderBottom = adaptiveColor(light: (0.000, 0.000, 0.000, 0.09), dark: (1.000, 1.000, 1.000, 0.08))
+    private static let sidebarBorderTop = adaptiveColor(light: (0.000, 0.000, 0.000, 0.21), dark: (1.000, 1.000, 1.000, 0.22))
+    private static let sidebarBorderBottom = adaptiveColor(light: (0.000, 0.000, 0.000, 0.11), dark: (1.000, 1.000, 1.000, 0.10))
+    static let cardShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.07), dark: (0.000, 0.000, 0.000, 0.30))
+    static let segmentTrack = adaptiveColor(light: (0.000, 0.000, 0.000, 0.065), dark: (1.000, 1.000, 1.000, 0.065))
+    static let segmentSelected = adaptiveColor(light: (1.000, 1.000, 1.000, 0.62), dark: (1.000, 1.000, 1.000, 0.14))
+    static let segmentShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.09), dark: (0.000, 0.000, 0.000, 0.28))
+    static let pillBackground = adaptiveColor(light: (0.000, 0.000, 0.000, 0.070), dark: (1.000, 1.000, 1.000, 0.085))
+    static let rowHover = adaptiveColor(light: (0.000, 0.000, 0.000, 0.050), dark: (1.000, 1.000, 1.000, 0.060))
+    static let navSelected = adaptiveColor(light: (0.000, 0.000, 0.000, 0.085), dark: (1.000, 1.000, 1.000, 0.100))
 
     static let ink = adaptiveColor(light: (0.067, 0.067, 0.075, 1), dark: (0.961, 0.961, 0.969, 1))
-    static let muted = adaptiveColor(light: (0.431, 0.431, 0.451, 1), dark: (0.557, 0.557, 0.576, 1))
-    static let faint = adaptiveColor(light: (0.000, 0.000, 0.000, 0.32), dark: (1.000, 1.000, 1.000, 0.34))
-    static let rule = adaptiveColor(light: (0.000, 0.000, 0.000, 0.075), dark: (1.000, 1.000, 1.000, 0.085))
-    static let track = adaptiveColor(light: (0.000, 0.000, 0.000, 0.095), dark: (1.000, 1.000, 1.000, 0.11))
+    static let muted = adaptiveColor(light: (0.315, 0.315, 0.340, 1), dark: (0.620, 0.620, 0.645, 1))
+    static let faint = adaptiveColor(light: (0.000, 0.000, 0.000, 0.36), dark: (1.000, 1.000, 1.000, 0.36))
+    static let rule = adaptiveColor(light: (0.000, 0.000, 0.000, 0.10), dark: (1.000, 1.000, 1.000, 0.10))
+    static let track = adaptiveColor(light: (0.000, 0.000, 0.000, 0.11), dark: (1.000, 1.000, 1.000, 0.12))
 
-    static let buttonBackground = adaptiveColor(light: (0.067, 0.067, 0.075, 1), dark: (0.961, 0.961, 0.969, 1))
+    static let buttonBackground = adaptiveColor(light: (0.325, 0.330, 0.350, 1), dark: (0.961, 0.961, 0.969, 1))
     static let buttonForeground = adaptiveColor(light: (1.000, 1.000, 1.000, 1), dark: (0.051, 0.051, 0.059, 1))
-    static let buttonShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.22), dark: (0.000, 0.000, 0.000, 0.45))
+    static let buttonShadow = adaptiveColor(light: (0.000, 0.000, 0.000, 0.16), dark: (0.000, 0.000, 0.000, 0.45))
+    static let progressFill = buttonBackground
 
     static let activeDot = adaptiveColor(light: (0.082, 0.502, 0.239, 1), dark: (0.188, 0.820, 0.345, 1))
     static let activeDotGlow = adaptiveColor(light: (0.082, 0.502, 0.239, 0.20), dark: (0.188, 0.820, 0.345, 0.48))
     static let danger = adaptiveColor(light: (0.765, 0.118, 0.149, 1), dark: (1.000, 0.271, 0.227, 1))
+
+    static var cardBorderGradient: LinearGradient {
+        LinearGradient(
+            colors: [cardBorderTop, cardBorderBottom],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    static var sidebarBorderGradient: LinearGradient {
+        LinearGradient(
+            colors: [sidebarBorderTop, sidebarBorderBottom],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
 
     private static func adaptiveColor(
         light: (CGFloat, CGFloat, CGFloat, CGFloat),
@@ -38,6 +58,37 @@ enum FocuswardPalette {
             let c = isDark ? dark : light
             return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: c.3)
         })
+    }
+}
+
+struct GlassCanvasBackground: View {
+    var tint: Color = FocuswardPalette.canvas
+
+    var body: some View {
+        ZStack {
+            VisualEffectBlur(material: .sidebar, blendingMode: .behindWindow)
+            tint
+        }
+        .ignoresSafeArea()
+    }
+}
+
+private struct VisualEffectBlur: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    let blendingMode: NSVisualEffectView.BlendingMode
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = .active
     }
 }
 
@@ -56,7 +107,7 @@ struct SurfaceCard<Content: View>: View {
                     .fill(FocuswardPalette.card)
                     .overlay {
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .strokeBorder(FocuswardPalette.cardBorder, lineWidth: 1)
+                            .strokeBorder(FocuswardPalette.cardBorderGradient, lineWidth: 1)
                     }
                     .shadow(color: FocuswardPalette.cardShadow, radius: 14, y: 6)
             }
@@ -155,7 +206,7 @@ struct HairlineRule: View {
 
 struct HairlineProgressBar: View {
     let progress: Double
-    var fill: Color = FocuswardPalette.ink
+    var fill: Color = FocuswardPalette.progressFill
     var height: CGFloat = 3
 
     var body: some View {
@@ -250,7 +301,7 @@ struct ConfirmHoldAlertSheet<Message: View>: View {
         }
         .padding(24)
         .frame(width: 372)
-        .background(FocuswardPalette.canvas)
+        .background(GlassCanvasBackground())
     }
 
     @ViewBuilder

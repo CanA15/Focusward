@@ -47,7 +47,7 @@ struct MenuBarContentView: View {
         .padding(.top, 14)
         .padding(.bottom, 12)
         .frame(width: 296)
-        .background(FocuswardPalette.canvas)
+        .background(GlassCanvasBackground())
     }
 
     @ViewBuilder

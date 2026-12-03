@@ -33,7 +33,7 @@ private struct MainWindowContent: View {
     @Binding var selectedSection: FocuswardSection?
 
     var body: some View {
-        ContentView(selectedSection: $selectedSection)
+        let content = ContentView(selectedSection: $selectedSection)
             .environment(model)
             .frame(
                 minWidth: 760,
@@ -46,5 +46,12 @@ private struct MainWindowContent: View {
                     openWindow(id: "main")
                 }
             }
+
+        if #available(macOS 15.0, *) {
+            content
+                .containerBackground(.ultraThinMaterial, for: .window)
+        } else {
+            content
+        }
     }
 }

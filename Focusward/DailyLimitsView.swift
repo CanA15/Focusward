@@ -267,7 +267,7 @@ private struct DailyLimitRow: View {
             if model.dailyLimits.isActive {
                 HairlineProgressBar(
                     progress: remainingFraction,
-                    fill: site.activeBreak != nil ? FocuswardPalette.activeDot : FocuswardPalette.ink
+                    fill: site.activeBreak != nil ? FocuswardPalette.activeDot : FocuswardPalette.progressFill
                 )
                 .animation(.smooth, value: remainingFraction)
             }
@@ -377,7 +377,7 @@ private struct BreakRequestSheet: View {
         }
         .padding(24)
         .frame(width: 400)
-        .background(FocuswardPalette.canvas)
+        .background(GlassCanvasBackground())
     }
 
     private var title: String {
