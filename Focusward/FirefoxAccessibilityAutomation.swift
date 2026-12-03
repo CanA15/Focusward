@@ -83,8 +83,8 @@ actor FirefoxAccessibilityAutomation {
             return false
         }
 
-        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-        AXUIElementSetAttributeValue(addressBar, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        let mainStatus = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        let focusStatus = AXUIElementSetAttributeValue(addressBar, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         let setStatus = AXUIElementSetAttributeValue(
             addressBar,
             kAXValueAttribute as CFString,
@@ -96,6 +96,20 @@ actor FirefoxAccessibilityAutomation {
            AXUIElementPerformAction(addressBar, kAXConfirmAction as CFString) == .success
         {
             return true
+        }
+
+        // Verify the window and address bar still hold focus and the shield URL before posting Return.
+        let isWindowMain = mainStatus == .success || Self.boolAttribute(kAXMainAttribute as CFString, of: window)
+        let isAddressBarFocused = focusStatus == .success
+            && Self.boolAttribute(kAXFocusedAttribute as CFString, of: addressBar)
+        let currentValue = Self.stringAttribute(kAXValueAttribute as CFString, of: addressBar)
+        guard Self.canSubmitWithReturnKey(
+            isWindowMain: isWindowMain,
+            isAddressBarFocused: isAddressBarFocused,
+            addressBarValue: currentValue,
+            expectedDestination: destination.absoluteString
+        ) else {
+            return false
         }
 
         return Self.postReturnKey(to: processID)
@@ -159,13 +173,50 @@ actor FirefoxAccessibilityAutomation {
             return role == kAXTextFieldRole ? 100 : 90
         }
 
-        guard isInsideToolbar else { return 0 }
-
-        let looksLikeURL = value.flatMap(normalizeCandidateURL) != nil
-        if role == kAXTextFieldRole {
-            return looksLikeURL ? 70 : 50
+        if let domIdentifier, domIdentifier.lowercased().contains("search") {
+            return 0
         }
-        return looksLikeURL ? 60 : 40
+
+        guard isInsideToolbar else { return 0 }
+        guard value.flatMap(normalizeCandidateURL) != nil else { return 0 }
+
+        return role == kAXTextFieldRole ? 70 : 60
+    }
+
+    static func canUseAddressBarCandidate(
+        priority: Int,
+        candidateValue: String?,
+        webAreaURL: String?
+    ) -> Bool {
+        guard priority > 0 else { return false }
+        if priority >= 90 {
+            return true
+        }
+        guard let webAreaURL,
+              let normalizedWebAreaURL = normalizeCandidateURL(webAreaURL),
+              let webAreaHost = DomainMatcher.hostname(from: normalizedWebAreaURL)
+        else {
+            return true
+        }
+        guard let candidateValue,
+              let normalizedCandidate = normalizeCandidateURL(candidateValue),
+              let candidateHost = DomainMatcher.hostname(from: normalizedCandidate)
+        else {
+            return false
+        }
+        let normalizeHost: (String) -> String = { host in
+            host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        }
+        return normalizeHost(candidateHost) == normalizeHost(webAreaHost)
+    }
+
+    static func canSubmitWithReturnKey(
+        isWindowMain: Bool,
+        isAddressBarFocused: Bool,
+        addressBarValue: String?,
+        expectedDestination: String
+    ) -> Bool {
+        isWindowMain && isAddressBarFocused && addressBarValue == expectedDestination
     }
 
     private struct WindowInspection {
@@ -219,18 +270,21 @@ actor FirefoxAccessibilityAutomation {
             let isInsideToolbar = current.isInsideToolbar || role == kAXToolbarRole
             if let role, role == kAXTextFieldRole || role == kAXComboBoxRole {
                 let domIdentifier = stringAttribute(domIdentifierAttribute as CFString, of: current.element)
-                let value = stringAttribute(kAXValueAttribute as CFString, of: current.element)
-                let isSettable = isAttributeSettable(kAXValueAttribute as CFString, of: current.element)
-                let priority = addressBarPriority(
-                    role: role,
-                    domIdentifier: domIdentifier,
-                    isInsideToolbar: isInsideToolbar,
-                    isValueSettable: isSettable,
-                    value: value
-                )
-                if priority > (bestAddressBar?.priority ?? 0) {
-                    let isFocused = boolAttribute(kAXFocusedAttribute as CFString, of: current.element)
-                    bestAddressBar = (current.element, priority, value, isFocused)
+                if (domIdentifier == "urlbar-input" || isInsideToolbar),
+                   isAttributeSettable(kAXValueAttribute as CFString, of: current.element)
+                {
+                    let value = stringAttribute(kAXValueAttribute as CFString, of: current.element)
+                    let priority = addressBarPriority(
+                        role: role,
+                        domIdentifier: domIdentifier,
+                        isInsideToolbar: isInsideToolbar,
+                        isValueSettable: true,
+                        value: value
+                    )
+                    if priority > (bestAddressBar?.priority ?? 0) {
+                        let isFocused = boolAttribute(kAXFocusedAttribute as CFString, of: current.element)
+                        bestAddressBar = (current.element, priority, value, isFocused)
+                    }
                 }
             }
 
@@ -240,12 +294,25 @@ actor FirefoxAccessibilityAutomation {
             }
         }
 
+        let validatedAddressBar: (element: AXUIElement, priority: Int, value: String?, isFocused: Bool)?
+        if let candidate = bestAddressBar,
+           canUseAddressBarCandidate(
+               priority: candidate.priority,
+               candidateValue: candidate.value,
+               webAreaURL: webAreaURL
+           )
+        {
+            validatedAddressBar = candidate
+        } else {
+            validatedAddressBar = nil
+        }
+
         let selectedURL = selectTabURL(
             webAreaURL: webAreaURL,
-            addressBarValue: bestAddressBar?.value,
-            isAddressBarFocused: bestAddressBar?.isFocused ?? false
+            addressBarValue: validatedAddressBar?.value,
+            isAddressBarFocused: validatedAddressBar?.isFocused ?? false
         )
-        return WindowInspection(url: selectedURL, addressBar: bestAddressBar?.element, hasWebArea: hasWebArea)
+        return WindowInspection(url: selectedURL, addressBar: validatedAddressBar?.element, hasWebArea: hasWebArea)
     }
 
     private static func axWindows(of appElement: AXUIElement) -> [AXUIElement] {

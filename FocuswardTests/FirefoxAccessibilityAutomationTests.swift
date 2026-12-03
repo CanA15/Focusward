@@ -58,7 +58,7 @@ final class FirefoxAccessibilityAutomationTests: XCTestCase {
         XCTAssertNil(focused)
     }
 
-    func testRanksFirefoxAddressBarCandidatesAboveOtherToolbarInputs() {
+    func testRanksFirefoxAddressBarCandidatesAndRejectsSearchFields() {
         let exactInput = FirefoxAccessibilityAutomation.addressBarPriority(
             role: "AXTextField",
             domIdentifier: "urlbar-input",
@@ -80,6 +80,13 @@ final class FirefoxAccessibilityAutomationTests: XCTestCase {
             isValueSettable: true,
             value: "search query"
         )
+        let explicitSearchBarWithURL = FirefoxAccessibilityAutomation.addressBarPriority(
+            role: "AXTextField",
+            domIdentifier: "searchbar-textbox",
+            isInsideToolbar: true,
+            isValueSettable: true,
+            value: "youtube.com"
+        )
         let pageField = FirefoxAccessibilityAutomation.addressBarPriority(
             role: "AXTextField",
             domIdentifier: nil,
@@ -96,9 +103,77 @@ final class FirefoxAccessibilityAutomationTests: XCTestCase {
         )
 
         XCTAssertGreaterThan(exactInput, toolbarURLField)
-        XCTAssertGreaterThan(toolbarURLField, toolbarSearchField)
-        XCTAssertGreaterThan(toolbarSearchField, 0)
+        XCTAssertGreaterThan(toolbarURLField, 0)
+        XCTAssertEqual(toolbarSearchField, 0)
+        XCTAssertEqual(explicitSearchBarWithURL, 0)
         XCTAssertEqual(pageField, 0)
         XCTAssertEqual(readOnlyField, 0)
+    }
+
+    func testValidatesFallbackAddressBarHostAgainstWebAreaURL() {
+        XCTAssertTrue(
+            FirefoxAccessibilityAutomation.canUseAddressBarCandidate(
+                priority: 100,
+                candidateValue: "other.example",
+                webAreaURL: "https://youtube.com/watch?v=1"
+            )
+        )
+        XCTAssertTrue(
+            FirefoxAccessibilityAutomation.canUseAddressBarCandidate(
+                priority: 70,
+                candidateValue: "youtube.com/watch?v=1",
+                webAreaURL: "https://www.youtube.com/watch?v=1"
+            )
+        )
+        XCTAssertFalse(
+            FirefoxAccessibilityAutomation.canUseAddressBarCandidate(
+                priority: 70,
+                candidateValue: "example.com",
+                webAreaURL: "https://youtube.com/watch?v=1"
+            )
+        )
+        XCTAssertTrue(
+            FirefoxAccessibilityAutomation.canUseAddressBarCandidate(
+                priority: 70,
+                candidateValue: "youtube.com",
+                webAreaURL: nil
+            )
+        )
+    }
+
+    func testRequiresMainWindowFocusedAddressBarAndExpectedValueBeforeReturn() {
+        let shield = "file:///Applications/Focusward.app/Contents/Resources/blocked.html#host=youtube.com"
+        XCTAssertTrue(
+            FirefoxAccessibilityAutomation.canSubmitWithReturnKey(
+                isWindowMain: true,
+                isAddressBarFocused: true,
+                addressBarValue: shield,
+                expectedDestination: shield
+            )
+        )
+        XCTAssertFalse(
+            FirefoxAccessibilityAutomation.canSubmitWithReturnKey(
+                isWindowMain: false,
+                isAddressBarFocused: true,
+                addressBarValue: shield,
+                expectedDestination: shield
+            )
+        )
+        XCTAssertFalse(
+            FirefoxAccessibilityAutomation.canSubmitWithReturnKey(
+                isWindowMain: true,
+                isAddressBarFocused: false,
+                addressBarValue: shield,
+                expectedDestination: shield
+            )
+        )
+        XCTAssertFalse(
+            FirefoxAccessibilityAutomation.canSubmitWithReturnKey(
+                isWindowMain: true,
+                isAddressBarFocused: true,
+                addressBarValue: "https://youtube.com",
+                expectedDestination: shield
+            )
+        )
     }
 }
