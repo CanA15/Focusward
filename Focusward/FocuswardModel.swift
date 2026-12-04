@@ -246,13 +246,13 @@ final class FocuswardModel {
     }
 
     func setUnlockFrictionDelay(_ delay: UnlockFrictionDelay) {
-        guard !isSessionActive else { return }
+        guard !isProtectionActive else { return }
         unlockFrictionDelay = delay
         store.unlockFrictionDelay = delay
     }
 
     func startSession() {
-        guard canStartSession else { return }
+        guard !isSessionActive, canStartSession else { return }
 
         let start = now()
         let end = start.addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))

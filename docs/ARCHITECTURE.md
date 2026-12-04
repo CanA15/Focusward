@@ -18,7 +18,7 @@ Focusward must not require or contact a backend. The application bundle contains
 
 ## Timed friction and hold-to-unlock
 
-To end a timed Block Session early or turn off Daily Limits, the user holds the unlock button continuously for the configured unlock friction delay (`15s`, `30s`, or `60s`, locked while a session is active). Releasing early resets the linear progress fill and records a local Friction Save in Statistics. To start a Daily Limits break, the user selects a length and holds a button for 5 seconds. A long press has no keyboard equivalent, so a keyboard-only user cannot bypass the hold.
+To end a timed Block Session early or turn off Daily Limits, the user holds the unlock button continuously for the configured unlock friction delay (`15s`, `30s`, or `60s`, locked while either a Block Session or Daily Limits are active). Releasing early resets the linear progress fill and records a local Friction Save in Statistics. To start a Daily Limits break, the user selects a length and holds a button for 5 seconds. A long press has no keyboard equivalent, so a keyboard-only user cannot bypass the hold.
 
 While a timed session or Daily Limits are active, an ordinary quit is refused. A logout, restart, or shutdown can still quit Focusward.
 

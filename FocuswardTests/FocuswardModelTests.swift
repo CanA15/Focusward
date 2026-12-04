@@ -381,6 +381,30 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(redirects.map(\.tabURL), ["https://youtube.com/"])
     }
 
+    func testLocksFrictionDelayWhileDailyLimitsAreActiveAndIgnoresDuplicateStartSession() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { start })
+
+        model.setUnlockFrictionDelay(.sixty)
+        model.dailyDraftDomain = "youtube.com"
+        model.addDailyDraftSite()
+        model.setDailyLimitsActive(true)
+
+        // Cannot downgrade friction delay while Daily Limits are active.
+        model.setUnlockFrictionDelay(.fifteen)
+        XCTAssertEqual(model.unlockFrictionDelay, .sixty)
+
+        // Cannot overwrite an already-active session.
+        model.addSessionSite("reddit.com")
+        model.selectDuration(.preset(90))
+        model.startSession()
+        let firstEnd = try XCTUnwrap(model.sessionEnd)
+
+        model.selectDuration(.preset(25))
+        model.startSession()
+        XCTAssertEqual(model.sessionEnd, firstEnd)
+    }
+
     func testRecordsBlockedAttemptsFocusTimeAndFrictionSavesIntoStatistics() async throws {
         var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
         let browsers = FakeBrowsers(urls: ["https://m.youtube.com/watch?v=123"])

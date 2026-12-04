@@ -162,10 +162,14 @@ struct FocusSessionView: View {
 
             HStack(alignment: .center, spacing: 16) {
                 HStack(spacing: 8) {
-                    Image(systemName: "slider.horizontal.3")
+                    Image(systemName: model.isProtectionActive ? "lock.fill" : "slider.horizontal.3")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
-                    Text("Unlock friction delay")
+                        .foregroundStyle(model.isProtectionActive ? StillnessColor.secondary : StillnessColor.onSurfaceVariant)
+                    Text(
+                        model.isProtectionActive
+                            ? "Unlock friction delay (locked while Daily Limits are active)"
+                            : "Unlock friction delay"
+                    )
                         .font(StillnessFont.labelMd)
                         .foregroundStyle(StillnessColor.onSurface)
                 }
@@ -176,7 +180,8 @@ struct FocusSessionView: View {
                     options: UnlockFrictionDelay.allCases,
                     selection: model.unlockFrictionDelay,
                     label: \.label,
-                    isMonospaced: true
+                    isMonospaced: true,
+                    isEnabled: !model.isProtectionActive
                 ) { delay in
                     model.setUnlockFrictionDelay(delay)
                 }
