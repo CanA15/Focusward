@@ -3,30 +3,33 @@ import SwiftUI
 struct StatisticsView: View {
     @Environment(FocuswardModel.self) private var model
     @State private var timeframe: StatisticsTimeframe = .sevenDays
+    @State private var timelineOrigin = Date()
 
     init() {}
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: model.isProtectionActive ? 30 : 60)) { context in
-            let summary = model.statisticsSummary(for: timeframe, at: context.date)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                pageHeader
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    pageHeader
+                TimelineView(.periodic(from: timelineOrigin, by: model.isProtectionActive ? 1 : 60)) { context in
+                    let _ = context.date
+                    let summary = model.statisticsSummary(for: timeframe)
+
                     // A new timeframe replaces the cards at once instead of morphing bars between layouts.
-                    Group {
+                    VStack(alignment: .leading, spacing: 24) {
                         kpiRow(summary: summary)
                         focusChartCard(summary: summary)
                         mostBlockedCard(summary: summary)
                     }
                     .transaction(value: timeframe) { $0.animation = nil }
                 }
-                .frame(maxWidth: 880, alignment: .leading)
-                .padding(.horizontal, 32)
-                .padding(.top, 36)
-                .padding(.bottom, 32)
-                .frame(maxWidth: .infinity)
             }
+            .frame(maxWidth: 880, alignment: .leading)
+            .padding(.horizontal, 32)
+            .padding(.top, 36)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -96,7 +99,7 @@ struct StatisticsView: View {
 
     private func focusSubtitle(for summary: StatisticsSummary) -> String {
         if let trend = summary.focusTrendPercent {
-            let sign = trend >= 0 ? "+" : ""
+            let sign = trend > 0 ? "+" : ""
             let windowLabel = timeframe == .sevenDays ? "7 days" : "30 days"
             return "\(sign)\(trend)% vs prior \(windowLabel)"
         }
@@ -150,8 +153,6 @@ struct StatisticsView: View {
                             let barHeight = bar.hours > 0 ? max(8, barAreaHeight * fraction) : 4
 
                             VStack(spacing: 6) {
-                                Spacer(minLength: 0)
-
                                 if timeframe != .thirtyDays {
                                     Text(bar.showsValueLabel ? bar.valueLabel : " ")
                                         .font(StillnessFont.monoSm.weight(bar.isPeak ? .semibold : .regular))
@@ -176,14 +177,18 @@ struct StatisticsView: View {
                                 .frame(maxWidth: timeframe == .thirtyDays ? 14 : 40)
                                 .frame(height: barHeight)
 
-                                Text(bar.showsAxisLabel ? bar.axisLabel : " ")
-                                    .font(StillnessFont.labelSm.monospacedDigit().weight(bar.isPeak ? .semibold : .medium))
-                                    .foregroundStyle(bar.isPeak ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .opacity(bar.showsAxisLabel ? 1 : 0)
+                                Color.clear
+                                    .frame(height: 15)
+                                    .overlay {
+                                        Text(bar.showsAxisLabel ? bar.axisLabel : " ")
+                                            .font(StillnessFont.labelSm.monospacedDigit().weight(bar.isPeak ? .semibold : .medium))
+                                            .foregroundStyle(bar.isPeak ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                            .opacity(bar.showsAxisLabel ? 1 : 0)
+                                    }
                             }
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .help("\(bar.tooltipLabel): \(bar.valueLabel)")
                         }
                     }

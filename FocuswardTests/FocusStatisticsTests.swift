@@ -309,6 +309,227 @@ final class FocusStatisticsTests: XCTestCase {
         XCTAssertEqual(twentyFourHour.bars.map(\.axisLabel), ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"])
     }
 
+    func testCompletedSessionEndingAtExactMidnightCountsOnTheDayItRan() throws {
+        var stats = FocusStatistics()
+        let start = try date(2026, 8, 27, 23, 30)
+        let midnight = try date(2026, 8, 28, 0, 0)
+
+        stats.recordFocusSession(from: start, to: midnight, completed: true, calendar: calendar)
+
+        let day1 = try XCTUnwrap(stats.dailyRecords["2026-08-27"])
+        XCTAssertEqual(day1.focusedSeconds, 30 * 60, accuracy: 0.1)
+        XCTAssertEqual(day1.completedSessions, 1)
+        XCTAssertNil(stats.dailyRecords["2026-08-28"])
+    }
+
+    func testEndBlockedSpansNormalizesDomainAndPreservesNewerRecordsWithPruningReference() throws {
+        var stats = FocusStatistics()
+        let day1Start = try date(2026, 8, 27, 10, 0)
+        let day1End = try date(2026, 8, 27, 10, 25)
+        let day4 = try date(2026, 8, 30, 9, 0)
+
+        stats.recordFrictionSave(at: day4, calendar: calendar)
+        stats.recordFocusSession(
+            from: day1Start,
+            to: day1End,
+            completed: true,
+            pruningRelativeTo: day4,
+            calendar: calendar
+        )
+        XCTAssertEqual(stats.dailyRecords["2026-08-30"]?.frictionSaves, 1)
+        XCTAssertEqual(stats.dailyRecords["2026-08-27"]?.focusedSeconds ?? 0, 25 * 60, accuracy: 0.1)
+
+        stats.beginBlockedSpan(
+            domain: "youtube.com",
+            source: .dailyLimit,
+            at: day4,
+            until: try date(2026, 8, 31, 0, 0),
+            calendar: calendar
+        )
+        XCTAssertFalse(
+            stats.endBlockedSpans(
+                source: .dailyLimit,
+                domain: "not a domain",
+                at: day4.addingTimeInterval(60),
+                calendar: calendar
+            )
+        )
+        XCTAssertEqual(stats.openBlockedSpans.count, 1)
+
+        XCTAssertTrue(
+            stats.endBlockedSpans(
+                source: .dailyLimit,
+                domain: "https://www.YouTube.com/watch?v=1",
+                at: day4.addingTimeInterval(5 * 60),
+                calendar: calendar
+            )
+        )
+        XCTAssertTrue(stats.openBlockedSpans.isEmpty)
+        XCTAssertEqual(stats.dailyRecords["2026-08-30"]?.savedSecondsByDomain["youtube.com"] ?? 0, 5 * 60, accuracy: 0.1)
+    }
+
+    func testSummaryIncludesExpiredActiveSessionWithoutDroppingOrOvercounting() throws {
+        let stats = FocusStatistics()
+        let start = try date(2026, 8, 27, 10, 0)
+        let end = try date(2026, 8, 27, 10, 25)
+
+        let inProgress = stats.summary(
+            for: .today,
+            asOf: start.addingTimeInterval(15 * 60),
+            activeSessionStart: start,
+            activeSessionEnd: end,
+            calendar: calendar
+        )
+        XCTAssertEqual(inProgress.totalFocusSeconds, 15 * 60, accuracy: 0.1)
+        XCTAssertEqual(inProgress.completedSessions, 0)
+
+        let expiredBeforeSettle = stats.summary(
+            for: .today,
+            asOf: start.addingTimeInterval(35 * 60),
+            activeSessionStart: start,
+            activeSessionEnd: end,
+            calendar: calendar
+        )
+        XCTAssertEqual(expiredBeforeSettle.totalFocusSeconds, 25 * 60, accuracy: 0.1)
+        XCTAssertEqual(expiredBeforeSettle.completedSessions, 1)
+    }
+
+    func testTrendCalculationCoversInsufficientPriorZeroNegativeAndThirtyDayWindows() throws {
+        var stats = FocusStatistics()
+        let today = try date(2026, 8, 27, 15, 0)
+        let priorWeek = try date(2026, 8, 18, 10, 0)
+        let priorMonth = try date(2026, 7, 15, 10, 0)
+
+        // Prior focus below 60 seconds yields nil trend.
+        stats.recordFocusSession(from: priorWeek, to: priorWeek.addingTimeInterval(30), completed: false, calendar: calendar)
+        stats.recordFocusSession(from: today.addingTimeInterval(-3_600), to: today, completed: true, calendar: calendar)
+        XCTAssertNil(stats.summary(for: .sevenDays, asOf: today, calendar: calendar).focusTrendPercent)
+
+        // Matching prior focus (1h vs 1h) yields 0%.
+        stats.recordFocusSession(
+            from: priorWeek.addingTimeInterval(30),
+            to: priorWeek.addingTimeInterval(3_600),
+            completed: true,
+            pruningRelativeTo: today,
+            calendar: calendar
+        )
+        XCTAssertEqual(stats.summary(for: .sevenDays, asOf: today, calendar: calendar).focusTrendPercent, 0)
+
+        // Higher prior focus (1h vs 2h) yields -50%.
+        stats.recordFocusSession(
+            from: priorWeek.addingTimeInterval(3_600),
+            to: priorWeek.addingTimeInterval(2 * 3_600),
+            completed: true,
+            pruningRelativeTo: today,
+            calendar: calendar
+        )
+        XCTAssertEqual(stats.summary(for: .sevenDays, asOf: today, calendar: calendar).focusTrendPercent, -50)
+
+        // 30-day window compares [Jul 29..Aug 27] (3h total) against [Jun 29..Jul 28] (2h total) = +50%.
+        stats.recordFocusSession(
+            from: priorMonth,
+            to: priorMonth.addingTimeInterval(2 * 3_600),
+            completed: true,
+            pruningRelativeTo: today,
+            calendar: calendar
+        )
+        XCTAssertEqual(stats.summary(for: .thirtyDays, asOf: today, calendar: calendar).focusTrendPercent, 50)
+    }
+
+    func testTopBlockedWebsitesCapsAtEightAndComputesSharesAccurately() throws {
+        var stats = FocusStatistics()
+        let today = try date(2026, 8, 27, 14, 0)
+        let attemptsByDomain: [(String, Int)] = [
+            ("alpha.com", 10),
+            ("beta.com", 5),
+            ("gamma.com", 5),
+            ("delta.com", 4),
+            ("epsilon.com", 3),
+            ("zeta.com", 2),
+            ("eta.com", 2),
+            ("theta.com", 2),
+            ("iota.com", 1),
+            ("kappa.com", 1),
+        ]
+
+        for (domain, count) in attemptsByDomain {
+            for _ in 0 ..< count {
+                stats.recordBlockedAttempt(domain: domain, at: today, calendar: calendar)
+            }
+        }
+
+        let summary = stats.summary(for: .today, asOf: today, calendar: calendar)
+        XCTAssertEqual(summary.totalBlockedAttempts, 35)
+        XCTAssertEqual(summary.distinctBlockedWebsites, 10)
+        XCTAssertEqual(summary.topBlockedWebsites.count, 8)
+        XCTAssertEqual(
+            summary.topBlockedWebsites.map(\.domain),
+            ["alpha.com", "beta.com", "gamma.com", "delta.com", "epsilon.com", "eta.com", "theta.com", "zeta.com"]
+        )
+        XCTAssertEqual(summary.topBlockedWebsites[0].relativeShare, 1.0, accuracy: 0.001)
+        XCTAssertEqual(summary.topBlockedWebsites[0].percentOfTotal, 29)
+        XCTAssertEqual(summary.topBlockedWebsites[1].relativeShare, 0.5, accuracy: 0.001)
+        XCTAssertEqual(summary.topBlockedWebsites[1].percentOfTotal, 14)
+    }
+
+    func testTodayFourHourBucketsSplitSessionsAndHighlightPeakWindow() throws {
+        var stats = FocusStatistics()
+        let today = try date(2026, 8, 27, 18, 0)
+
+        // 09:30 -> 10:30 (1h in bucket 2: 8 AM - 12 PM)
+        stats.recordFocusSession(
+            from: try date(2026, 8, 27, 9, 30),
+            to: try date(2026, 8, 27, 10, 30),
+            completed: true,
+            calendar: calendar
+        )
+        // 14:00 -> 16:30 (2h in bucket 3: 12 PM - 4 PM, 0.5h in bucket 4: 4 PM - 8 PM)
+        stats.recordFocusSession(
+            from: try date(2026, 8, 27, 14, 0),
+            to: try date(2026, 8, 27, 16, 30),
+            completed: true,
+            calendar: calendar
+        )
+
+        let summary = stats.summary(for: .today, asOf: today, clockFormat: .twelveHour, calendar: calendar)
+        XCTAssertEqual(summary.totalFocusSeconds, 3.5 * 3_600, accuracy: 0.1)
+        XCTAssertEqual(summary.bars.count, 6)
+        XCTAssertEqual(summary.bars[0].hours, 0, accuracy: 0.001)
+        XCTAssertEqual(summary.bars[1].hours, 0, accuracy: 0.001)
+        XCTAssertEqual(summary.bars[2].hours, 1.0, accuracy: 0.001)
+        XCTAssertEqual(summary.bars[3].hours, 2.0, accuracy: 0.001)
+        XCTAssertEqual(summary.bars[4].hours, 0.5, accuracy: 0.001)
+        XCTAssertEqual(summary.bars[5].hours, 0, accuracy: 0.001)
+        XCTAssertEqual(summary.bars.filter(\.isPeak).map(\.id), ["bucket-3"])
+        XCTAssertEqual(summary.bars[3].tooltipLabel, "12 PM – 4 PM")
+        XCTAssertEqual(summary.bars[3].valueLabel, "2.0h")
+    }
+
+    func testSanitizesCorruptSavedSecondsOnDecode() throws {
+        let corrupt = CorruptSavedSecondsStatistics(dailyRecords: [
+            "2026-08-27": CorruptSavedSecondsDailyRecord(
+                savedSecondsByDomain: [
+                    "https://www.YouTube.com/watch?v=1": 1_000,
+                    "youtube.com": 2_000,
+                    "reddit.com": .infinity,
+                    "x.com": -50,
+                    "news.ycombinator.com": 999_999,
+                    "not a domain": 500,
+                ]
+            ),
+        ])
+        let decoded = try PropertyListDecoder().decode(
+            FocusStatistics.self,
+            from: try PropertyListEncoder().encode(corrupt)
+        )
+        let saved = try XCTUnwrap(decoded.dailyRecords["2026-08-27"]?.savedSecondsByDomain)
+        XCTAssertEqual(saved["youtube.com"] ?? 0, 3_000, accuracy: 0.1)
+        XCTAssertEqual(saved["news.ycombinator.com"] ?? 0, DailyStatisticsRecord.maxDailyFocusSeconds, accuracy: 0.1)
+        XCTAssertNil(saved["reddit.com"])
+        XCTAssertNil(saved["x.com"])
+        XCTAssertNil(saved["not a domain"])
+    }
+
     private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
         try XCTUnwrap(
             calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
@@ -326,4 +547,12 @@ private struct CorruptDailyRecord: Encodable {
     let completedSessions: Int
     let blockedAttemptsByDomain: [String: Int]
     let frictionSaves: Int
+}
+
+private struct CorruptSavedSecondsStatistics: Encodable {
+    let dailyRecords: [String: CorruptSavedSecondsDailyRecord]
+}
+
+private struct CorruptSavedSecondsDailyRecord: Encodable {
+    let savedSecondsByDomain: [String: TimeInterval]
 }

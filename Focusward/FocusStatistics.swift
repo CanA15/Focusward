@@ -271,6 +271,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         from start: Date,
         to end: Date,
         completed: Bool,
+        pruningRelativeTo referenceDate: Date? = nil,
         calendar: Calendar = .current
     ) {
         let duration = end.timeIntervalSince(start)
@@ -281,6 +282,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         var cursor = start
         var iterations = 0
         let maxIterations = FocusDuration.maximumHours + 4
+        var lastSegmentDayKey: String?
 
         while cursor < cappedEnd && iterations < maxIterations {
             iterations += 1
@@ -296,17 +298,18 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             var record = dailyRecords[dayKey] ?? DailyStatisticsRecord()
             record.addFocusSeconds(segmentSeconds, hour: hour)
             dailyRecords[dayKey] = record
+            lastSegmentDayKey = dayKey
             cursor = segmentEnd
         }
 
-        if completed {
-            let endKey = Self.dayKey(for: cappedEnd, calendar: calendar)
-            var record = dailyRecords[endKey] ?? DailyStatisticsRecord()
+        if completed, let completionDayKey = lastSegmentDayKey {
+            var record = dailyRecords[completionDayKey] ?? DailyStatisticsRecord()
             record.incrementCompletedSessions()
-            dailyRecords[endKey] = record
+            dailyRecords[completionDayKey] = record
         }
 
-        pruneOlderRecords(relativeTo: cappedEnd, calendar: calendar)
+        let pruneDate = max(cappedEnd, referenceDate ?? cappedEnd)
+        pruneOlderRecords(relativeTo: pruneDate, calendar: calendar)
     }
 
     mutating func recordBlockedAttempt(
@@ -349,16 +352,26 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         source: BlockSource,
         domain: String? = nil,
         at date: Date,
+        pruningRelativeTo referenceDate: Date? = nil,
         calendar: Calendar = .current
     ) -> Bool {
+        let normalizedDomain: String?
+        if let domain {
+            guard let clean = DomainMatcher.normalizeRule(domain) else { return false }
+            normalizedDomain = clean
+        } else {
+            normalizedDomain = nil
+        }
+
         let keys = openBlockedSpans
-            .filter { key, span in span.source == source && (domain == nil || key == domain) }
+            .filter { key, span in span.source == source && (normalizedDomain == nil || key == normalizedDomain) }
             .map(\.key)
         guard !keys.isEmpty else { return false }
         for key in keys {
             closeBlockedSpan(for: key, at: date, calendar: calendar)
         }
-        pruneOlderRecords(relativeTo: date, calendar: calendar)
+        let pruneDate = max(date, referenceDate ?? date)
+        pruneOlderRecords(relativeTo: pruneDate, calendar: calendar)
         return true
     }
 
@@ -389,13 +402,24 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         for timeframe: StatisticsTimeframe,
         asOf date: Date,
         activeSessionStart: Date? = nil,
+        activeSessionEnd: Date? = nil,
         clockFormat: StatisticsClockFormat = .defaultFormat,
         calendar: Calendar = .current
     ) -> StatisticsSummary {
         // Build a working copy that includes any in-progress session elapsed seconds and live saved time.
         var working = self
-        if let activeSessionStart, date > activeSessionStart {
-            working.recordFocusSession(from: activeSessionStart, to: date, completed: false, calendar: calendar)
+        if let activeSessionStart {
+            let effectiveEnd = activeSessionEnd.map { min(date, $0) } ?? date
+            let isCompleted = activeSessionEnd.map { date >= $0 } ?? false
+            if effectiveEnd > activeSessionStart {
+                working.recordFocusSession(
+                    from: activeSessionStart,
+                    to: effectiveEnd,
+                    completed: isCompleted,
+                    pruningRelativeTo: date,
+                    calendar: calendar
+                )
+            }
         }
         for key in working.openBlockedSpans.keys {
             working.closeBlockedSpan(for: key, at: date, calendar: calendar)

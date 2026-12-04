@@ -90,7 +90,12 @@ final class FocuswardModel {
             initialSessionEnd = storedEnd
         } else {
             if let storedStart = store.sessionStart, let storedEnd = store.sessionEnd, storedEnd > storedStart {
-                restoredStatistics.recordFocusSession(from: storedStart, to: storedEnd, completed: true)
+                restoredStatistics.recordFocusSession(
+                    from: storedStart,
+                    to: storedEnd,
+                    completed: true,
+                    pruningRelativeTo: currentDate
+                )
                 statisticsChanged = true
             }
             store.clearSession()
@@ -105,8 +110,33 @@ final class FocuswardModel {
         if initialSessionEnd == nil, restoredStatistics.endBlockedSpans(source: .session, at: currentDate) {
             statisticsChanged = true
         }
-        if !restoredDailyLimits.isActive, restoredStatistics.endBlockedSpans(source: .dailyLimit, at: currentDate) {
-            statisticsChanged = true
+        if !restoredDailyLimits.isActive {
+            if restoredStatistics.endBlockedSpans(source: .dailyLimit, at: currentDate) {
+                statisticsChanged = true
+            }
+        } else {
+            let openDailyDomains = restoredStatistics.openBlockedSpans
+                .filter { $0.value.source == .dailyLimit }
+                .map(\.key)
+            for domain in openDailyDomains {
+                guard let site = restoredDailyLimits.site(for: domain), site.isEnabled else {
+                    if restoredStatistics.endBlockedSpans(source: .dailyLimit, domain: domain, at: currentDate) {
+                        statisticsChanged = true
+                    }
+                    continue
+                }
+                if let activeBreak = site.activeBreak {
+                    let endDate = min(activeBreak.start, currentDate)
+                    if restoredStatistics.endBlockedSpans(
+                        source: .dailyLimit,
+                        domain: domain,
+                        at: endDate,
+                        pruningRelativeTo: currentDate
+                    ) {
+                        statisticsChanged = true
+                    }
+                }
+            }
         }
 
         self.store = store
@@ -400,7 +430,7 @@ final class FocuswardModel {
     func completeSessionIfExpired(at date: Date? = nil) {
         let checkDate = date ?? now()
         guard let end = sessionEnd, end <= checkDate else { return }
-        finishSession(message: "Session complete", completed: true, at: end)
+        finishSession(message: "Session complete", completed: true, at: end, pruningRelativeTo: checkDate)
     }
 
     func recordFrictionSave() {
@@ -419,12 +449,11 @@ final class FocuswardModel {
         calendar: Calendar = .current
     ) -> StatisticsSummary {
         let queryDate = date ?? now()
-        let sessionIsActive = isSessionActive(at: queryDate)
-        let activeStart = sessionIsActive ? sessionStart : nil
         return statistics.summary(
             for: timeframe,
             asOf: queryDate,
-            activeSessionStart: activeStart,
+            activeSessionStart: sessionStart,
+            activeSessionEnd: sessionEnd,
             clockFormat: statisticsClockFormat,
             calendar: calendar
         )
@@ -490,13 +519,15 @@ final class FocuswardModel {
             guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
 
             if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
+                let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
                 do {
                     let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         sessionRedirects += 1
-                        let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
                         statistics.recordBlockedAttempt(domain: matchedRule, at: date)
-                        statistics.beginBlockedSpan(domain: matchedRule, source: .session, at: date, until: sessionEnd)
+                        if self.sessionEnd == sessionEnd, sessionEnd > date {
+                            statistics.beginBlockedSpan(domain: matchedRule, source: .session, at: date, until: sessionEnd)
+                        }
                     }
                 } catch {
                     errors.append(error.localizedDescription)
@@ -516,7 +547,9 @@ final class FocuswardModel {
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         dailyRedirects += 1
                         statistics.recordBlockedAttempt(domain: site.domain, at: date)
-                        statistics.beginBlockedSpan(domain: site.domain, source: .dailyLimit, at: date, until: reset)
+                        if dailyLimits.blockingSite(for: hostname)?.domain == site.domain {
+                            statistics.beginBlockedSpan(domain: site.domain, source: .dailyLimit, at: date, until: reset)
+                        }
                     }
                 } catch {
                     errors.append(error.localizedDescription)
@@ -594,14 +627,29 @@ final class FocuswardModel {
         "Blocked \(count) browser tab\(count == 1 ? "" : "s")"
     }
 
-    private func finishSession(message: String, completed: Bool, at date: Date) {
+    private func finishSession(
+        message: String,
+        completed: Bool,
+        at date: Date,
+        pruningRelativeTo referenceDate: Date? = nil
+    ) {
         var didUpdateStatistics = false
         let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
+        let pruneReference = referenceDate ?? effectiveEnd
         if let start = sessionStart, effectiveEnd > start {
-            statistics.recordFocusSession(from: start, to: effectiveEnd, completed: completed)
+            statistics.recordFocusSession(
+                from: start,
+                to: effectiveEnd,
+                completed: completed,
+                pruningRelativeTo: pruneReference
+            )
             didUpdateStatistics = true
         }
-        if statistics.endBlockedSpans(source: .session, at: effectiveEnd) {
+        if statistics.endBlockedSpans(
+            source: .session,
+            at: effectiveEnd,
+            pruningRelativeTo: pruneReference
+        ) {
             didUpdateStatistics = true
         }
         if didUpdateStatistics {

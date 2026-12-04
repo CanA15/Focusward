@@ -556,6 +556,113 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertTrue(model.statistics.openBlockedSpans.isEmpty)
     }
 
+    func testEndingSessionDuringAsyncRedirectDoesNotLeaveOrphanedBlockedSpan() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let browsers = FakeBrowsers(urls: ["https://www.youtube.com/watch?v=1"])
+        let model = try makeModel(browsers: browsers, now: { start })
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+        await browsers.setOnRedirect { model.endSessionEarly() }
+
+        await model.monitorBrowsers(at: start)
+
+        XCTAssertTrue(model.statistics.openBlockedSpans.isEmpty)
+        let laterSummary = model.statisticsSummary(for: .today, at: start.addingTimeInterval(20 * 60))
+        XCTAssertEqual(laterSummary.totalBlockedAttempts, 1)
+        XCTAssertEqual(laterSummary.topBlockedWebsites.first?.savedSeconds ?? -1, 0, accuracy: 0.1)
+    }
+
+    func testDeactivatingDailyLimitsOrStartingBreakDuringAsyncRedirectDoesNotLeaveOrphanedSpan() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let browsersForDisable = FakeBrowsers(urls: ["https://www.youtube.com/"])
+        let disableModel = try makeModel(browsers: browsersForDisable, now: { start })
+        disableModel.dailyDraftDomain = "youtube.com"
+        disableModel.addDailyDraftSite()
+        disableModel.setDailyLimitsActive(true)
+        await browsersForDisable.setOnRedirect { disableModel.setDailyLimitsActive(false) }
+
+        await disableModel.monitorBrowsers(at: start)
+        XCTAssertTrue(disableModel.statistics.openBlockedSpans.isEmpty)
+
+        let browsersForBreak = FakeBrowsers(urls: ["https://www.youtube.com/"])
+        let breakModel = try makeModel(browsers: browsersForBreak, now: { start })
+        breakModel.setDailyDraftAllowanceMinutes(30)
+        breakModel.dailyDraftDomain = "youtube.com"
+        breakModel.addDailyDraftSite()
+        breakModel.setDailyLimitsActive(true)
+        await browsersForBreak.setOnRedirect {
+            try? breakModel.startDailyBreak(for: "youtube.com", minutes: 5)
+        }
+
+        await breakModel.monitorBrowsers(at: start)
+        XCTAssertTrue(breakModel.statistics.openBlockedSpans.isEmpty)
+    }
+
+    func testStatisticsSummaryRetainsExpiredSessionBeforeCompletionRuns() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { currentTime })
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+
+        currentTime = start.addingTimeInterval(26 * 60)
+        let beforeSettle = model.statisticsSummary(for: .today, at: currentTime)
+        XCTAssertEqual(beforeSettle.totalFocusSeconds, 25 * 60, accuracy: 0.1)
+        XCTAssertEqual(beforeSettle.completedSessions, 1)
+
+        model.completeSessionIfExpired(at: currentTime)
+        let afterSettle = model.statisticsSummary(for: .today, at: currentTime)
+        XCTAssertEqual(afterSettle.totalFocusSeconds, 25 * 60, accuracy: 0.1)
+        XCTAssertEqual(afterSettle.completedSessions, 1)
+    }
+
+    func testCompletingPastExpiredSessionDoesNotPruneNewerStatistics() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { currentTime })
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+
+        // Simulate waking 3 days later and recording a newer event before the expired session settles.
+        currentTime = start.addingTimeInterval(3 * 86_400)
+        model.recordFrictionSave()
+        model.completeSessionIfExpired(at: currentTime)
+
+        let weekSummary = model.statisticsSummary(for: .sevenDays, at: currentTime)
+        XCTAssertEqual(weekSummary.frictionSaves, 1)
+        XCTAssertEqual(weekSummary.completedSessions, 1)
+        XCTAssertEqual(weekSummary.totalFocusSeconds, 25 * 60, accuracy: 0.1)
+    }
+
+    func testRelaunchClosesDailyLimitSpanForSiteOnActiveBreak() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let store = try makeStore()
+        var limits = DailyLimits(now: start)
+        limits.addSite(domain: "youtube.com", allowanceMinutes: 30, at: start)
+        limits.setActive(true, at: start)
+        limits.startBreak(for: "youtube.com", minutes: 10, at: start.addingTimeInterval(5 * 60))
+        try store.saveDailyLimits(limits)
+
+        var stats = FocusStatistics()
+        stats.recordBlockedAttempt(domain: "youtube.com", at: start)
+        stats.beginBlockedSpan(
+            domain: "youtube.com",
+            source: .dailyLimit,
+            at: start,
+            until: try XCTUnwrap(limits.nextReset())
+        )
+        try store.saveStatistics(stats)
+
+        let relaunch = start.addingTimeInterval(8 * 60)
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { relaunch })
+        XCTAssertTrue(restored.statistics.openBlockedSpans.isEmpty)
+        let summary = restored.statisticsSummary(for: .sevenDays, at: relaunch)
+        XCTAssertEqual(summary.topBlockedWebsites.first?.savedSeconds ?? 0, 5 * 60, accuracy: 0.1)
+    }
+
     private func makeModel(
         browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }
