@@ -435,10 +435,67 @@ struct StillnessStatusPill: View {
     }
 }
 
-// MARK: - Continuous Hold-to-Unlock Button
+// MARK: - Continuous Hold-to-Unlock State & Button
 
-/// Timed-friction hold button with continuous linear progress fill.
-/// Releasing early after starting a hold resets progress and triggers `onAbort` for Friction Saves tracking.
+struct HoldProgressTracker: Equatable, Sendable {
+    enum TickOutcome: Equatable, Sendable {
+        case idle
+        case holding(progress: Double, secondsLeft: Int)
+        case completed
+    }
+
+    enum ReleaseOutcome: Equatable, Sendable {
+        case ignored
+        case aborted
+    }
+
+    let duration: TimeInterval
+    private(set) var pressStart: Date?
+    private(set) var hasCompleted = false
+
+    init(duration: TimeInterval) {
+        self.duration = max(0.1, duration)
+    }
+
+    var isHolding: Bool { pressStart != nil }
+
+    var totalSeconds: Int { max(1, Int(duration.rounded())) }
+
+    mutating func begin(at date: Date) {
+        pressStart = date
+        hasCompleted = false
+    }
+
+    mutating func tick(at date: Date) -> TickOutcome {
+        guard let pressStart else { return .idle }
+        let elapsed = max(0, date.timeIntervalSince(pressStart))
+        if elapsed >= duration {
+            self.pressStart = nil
+            self.hasCompleted = true
+            return .completed
+        }
+        let progress = min(max(elapsed / duration, 0), 1)
+        let remaining = max(0, duration - elapsed)
+        let secondsLeft = min(totalSeconds, max(1, Int(ceil(remaining))))
+        return .holding(progress: progress, secondsLeft: secondsLeft)
+    }
+
+    mutating func release(at date: Date) -> ReleaseOutcome {
+        guard let pressStart else { return .ignored }
+        self.pressStart = nil
+        if hasCompleted {
+            return .ignored
+        }
+        let elapsed = max(0, date.timeIntervalSince(pressStart))
+        if elapsed >= 0.5 && elapsed < duration {
+            return .aborted
+        }
+        return .ignored
+    }
+}
+
+/// Timed-friction hold button with locked width (zero layout shift), continuous linear progress fill,
+/// and deterministic AppKit mouse-press tracking so holds always finish reliably.
 struct StillnessHoldButton: View {
     let idleTitle: String
     let holdingTitle: (Int) -> String
@@ -447,93 +504,229 @@ struct StillnessHoldButton: View {
     var onAbort: (() -> Void)? = nil
     let onComplete: () -> Void
 
-    @State private var pressStart: Date?
-    @State private var pressToken = UUID()
-    @State private var completedToken: UUID?
+    @State private var tracker: HoldProgressTracker
+    @State private var progress: Double = 0
+    @State private var secondsLeft: Int
+    @State private var holdTask: Task<Void, Never>?
+
+    init(
+        idleTitle: String,
+        holdingTitle: @escaping (Int) -> String,
+        duration: TimeInterval,
+        compact: Bool = false,
+        onAbort: (() -> Void)? = nil,
+        onComplete: @escaping () -> Void
+    ) {
+        self.idleTitle = idleTitle
+        self.holdingTitle = holdingTitle
+        self.duration = duration
+        self.compact = compact
+        self.onAbort = onAbort
+        self.onComplete = onComplete
+        let initialTracker = HoldProgressTracker(duration: duration)
+        _tracker = State(initialValue: initialTracker)
+        _secondsLeft = State(initialValue: initialTracker.totalSeconds)
+    }
 
     private var horizontalPadding: CGFloat { compact ? 12 : 20 }
     private var verticalPadding: CGFloat { compact ? 7 : 11 }
     private var labelFont: Font { compact ? StillnessFont.labelMd : StillnessFont.labelLg }
+    private var totalSeconds: Int { max(1, Int(duration.rounded())) }
+
+    private var displayTitle: String {
+        tracker.isHolding ? holdingTitle(secondsLeft) : idleTitle
+    }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.05, paused: pressStart == nil)) { context in
-            let progress = currentProgress(at: context.date)
-            let secondsLeft = remainingSeconds(at: context.date)
-            let displayTitle = pressStart == nil ? idleTitle : holdingTitle(secondsLeft)
+        HStack(spacing: compact ? 6 : 8) {
+            Image(systemName: "hand.tap")
+                .font(.system(size: compact ? 12 : 14, weight: .semibold))
+                .accessibilityHidden(true)
 
-            HStack(spacing: compact ? 6 : 8) {
-                Image(systemName: "hand.tap")
-                    .font(.system(size: compact ? 12 : 14, weight: .semibold))
+            // Hidden sizing envelope keeps button width fixed across idle, 2-digit, and 1-digit states.
+            ZStack {
+                Text(idleTitle)
+                    .hidden()
+                    .accessibilityHidden(true)
+                Text(holdingTitle(totalSeconds))
+                    .hidden()
                     .accessibilityHidden(true)
                 Text(displayTitle)
-                    .font(labelFont.monospacedDigit())
-                    .lineLimit(1)
             }
-            .foregroundStyle(StillnessColor.onErrorContainer)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, verticalPadding)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
-                ZStack(alignment: .leading) {
-                    shape.fill(StillnessColor.errorContainer)
-                    GeometryReader { proxy in
-                        Rectangle()
-                            .fill(StillnessColor.error.opacity(0.28))
-                            .frame(width: proxy.size.width * progress)
-                    }
-                }
-                .clipShape(shape)
-                .overlay {
-                    shape.strokeBorder(StillnessColor.error.opacity(0.35), lineWidth: 1)
-                }
-            }
-            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
+            .font(labelFont.monospacedDigit())
+            .lineLimit(1)
         }
-        .onLongPressGesture(minimumDuration: duration, maximumDistance: 44) {
-            completedToken = pressToken
-            pressStart = nil
-            onComplete()
-        } onPressingChanged: { pressing in
-            if pressing {
-                let token = UUID()
-                pressToken = token
-                completedToken = nil
-                pressStart = Date()
-            } else {
-                let token = pressToken
-                let startedAt = pressStart
-                pressStart = nil
-                guard let startedAt else { return }
-                let abortHandler = onAbort
-                let targetDuration = duration
-                Task { @MainActor in
-                    await Task.yield()
-                    guard completedToken != token else { return }
-                    let held = Date().timeIntervalSince(startedAt)
-                    if held >= 0.5 && held < max(0.5, targetDuration - 0.15) {
-                        abortHandler?()
-                    }
+        .foregroundStyle(StillnessColor.onErrorContainer)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.vertical, verticalPadding)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
+            ZStack(alignment: .leading) {
+                shape.fill(StillnessColor.errorContainer)
+                GeometryReader { proxy in
+                    Rectangle()
+                        .fill(StillnessColor.error.opacity(0.28))
+                        .frame(width: proxy.size.width * progress)
                 }
             }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(StillnessColor.error.opacity(0.35), lineWidth: 1)
+            }
+        }
+        .overlay {
+            HoldMouseOverlay(
+                onPressBegan: beginHold,
+                onPressEnded: cancelHold
+            )
+        }
+        .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
+        .onChange(of: duration) { _, newDuration in
+            if !tracker.isHolding {
+                tracker = HoldProgressTracker(duration: newDuration)
+                secondsLeft = tracker.totalSeconds
+            }
+        }
+        .onDisappear {
+            holdTask?.cancel()
+            holdTask = nil
+            progress = 0
+            tracker = HoldProgressTracker(duration: duration)
+            secondsLeft = tracker.totalSeconds
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(idleTitle)
-        .accessibilityHint("Press and hold continuously for \(max(1, Int(duration.rounded()))) seconds to unlock.")
+        .accessibilityHint("Press and hold continuously for \(totalSeconds) seconds to unlock.")
         .accessibilityAddTraits(.isButton)
     }
 
-    private func currentProgress(at date: Date) -> Double {
-        guard let pressStart, duration > 0 else { return 0 }
-        let elapsed = max(0, date.timeIntervalSince(pressStart))
-        return min(elapsed / duration, 1)
+    private func beginHold() {
+        holdTask?.cancel()
+        var fresh = HoldProgressTracker(duration: duration)
+        fresh.begin(at: Date())
+        tracker = fresh
+        progress = 0
+        secondsLeft = fresh.totalSeconds
+
+        holdTask = Task { @MainActor in
+            while !Task.isCancelled {
+                let outcome = tracker.tick(at: Date())
+                switch outcome {
+                case .idle:
+                    return
+                case .holding(let currentProgress, let left):
+                    progress = currentProgress
+                    secondsLeft = left
+                case .completed:
+                    progress = 0
+                    secondsLeft = tracker.totalSeconds
+                    holdTask = nil
+                    onComplete()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(33))
+            }
+        }
     }
 
-    private func remainingSeconds(at date: Date) -> Int {
-        let totalSeconds = max(1, Int(duration.rounded()))
-        guard let pressStart else { return totalSeconds }
-        let elapsed = max(0, date.timeIntervalSince(pressStart))
-        let left = max(0, duration - elapsed)
-        return min(totalSeconds, max(1, Int(ceil(left))))
+    private func cancelHold() {
+        holdTask?.cancel()
+        holdTask = nil
+        let outcome = tracker.release(at: Date())
+        progress = 0
+        secondsLeft = tracker.totalSeconds
+        if outcome == .aborted {
+            onAbort?()
+        }
+    }
+}
+
+/// Native AppKit press monitor that tracks left-mouse down/drag/up directly without SwiftUI gesture cancellation.
+private struct HoldMouseOverlay: NSViewRepresentable {
+    let onPressBegan: () -> Void
+    let onPressEnded: () -> Void
+
+    func makeNSView(context: Context) -> HoldPressNSView {
+        let view = HoldPressNSView()
+        view.onPressBegan = onPressBegan
+        view.onPressEnded = onPressEnded
+        return view
+    }
+
+    func updateNSView(_ nsView: HoldPressNSView, context: Context) {
+        nsView.onPressBegan = onPressBegan
+        nsView.onPressEnded = onPressEnded
+    }
+}
+
+private final class HoldPressNSView: NSView {
+    private static let dragTolerance: CGFloat = 56
+
+    var onPressBegan: (() -> Void)?
+    var onPressEnded: (() -> Void)?
+
+    private var isTrackingPress = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        true
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if let oldWindow = window {
+            NotificationCenter.default.removeObserver(
+                self,
+                name: NSWindow.didResignKeyNotification,
+                object: oldWindow
+            )
+        }
+        if isTrackingPress {
+            endTracking()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWindowResignKey),
+            name: NSWindow.didResignKeyNotification,
+            object: window
+        )
+    }
+
+    @objc private func handleWindowResignKey(_ notification: Notification) {
+        endTrackingIfNeeded()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard !isTrackingPress else { return }
+        isTrackingPress = true
+        onPressBegan?()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isTrackingPress else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let allowedRect = bounds.insetBy(dx: -Self.dragTolerance, dy: -Self.dragTolerance)
+        if !allowedRect.contains(point) {
+            endTracking()
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        endTrackingIfNeeded()
+    }
+
+    private func endTrackingIfNeeded() {
+        guard isTrackingPress else { return }
+        endTracking()
+    }
+
+    private func endTracking() {
+        isTrackingPress = false
+        onPressEnded?()
     }
 }
 

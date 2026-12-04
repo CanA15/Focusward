@@ -39,4 +39,37 @@ final class FocusDurationTests: XCTestCase {
         XCTAssertEqual(UnlockFrictionDelay.thirty.seconds, 30)
         XCTAssertEqual(UnlockFrictionDelay.sixty.label, "60s")
     }
+
+    func testHoldProgressTrackerCompletesDeterministicallyAndNeverFalselyAborts() {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var tracker = HoldProgressTracker(duration: 15)
+
+        XCTAssertEqual(tracker.tick(at: start), .idle)
+
+        tracker.begin(at: start)
+        // Slight backward clock jitter still stays clamped at 15s (never 16s).
+        XCTAssertEqual(
+            tracker.tick(at: start.addingTimeInterval(-0.01)),
+            .holding(progress: 0, secondsLeft: 15)
+        )
+        XCTAssertEqual(
+            tracker.tick(at: start.addingTimeInterval(7.5)),
+            .holding(progress: 0.5, secondsLeft: 8)
+        )
+        XCTAssertEqual(
+            tracker.tick(at: start.addingTimeInterval(15.0)),
+            .completed
+        )
+        XCTAssertFalse(tracker.isHolding)
+        // Releasing mouse after completion never counts as an abort.
+        XCTAssertEqual(tracker.release(at: start.addingTimeInterval(15.2)), .ignored)
+
+        // Short accidental tap (< 0.5s) is ignored.
+        tracker.begin(at: start)
+        XCTAssertEqual(tracker.release(at: start.addingTimeInterval(0.2)), .ignored)
+
+        // Releasing mid-hold records an abort (Friction Save).
+        tracker.begin(at: start)
+        XCTAssertEqual(tracker.release(at: start.addingTimeInterval(3.0)), .aborted)
+    }
 }
