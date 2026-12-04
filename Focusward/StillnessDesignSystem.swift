@@ -828,3 +828,99 @@ struct StillnessBrandBadge: View {
         .accessibilityHidden(true)
     }
 }
+
+// MARK: - Primary Action Button & Wrapping Flow Layout
+
+struct StillnessPrimaryButton: View {
+    let title: String
+    var icon: String? = nil
+    var compact: Bool = false
+    var isEnabled: Bool = true
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var fillColor: Color {
+        isHovered && isEnabled ? StillnessColor.primaryContainer : StillnessColor.primary
+    }
+
+    private var labelColor: Color {
+        isHovered && isEnabled ? StillnessColor.onPrimaryContainer : StillnessColor.onPrimary
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: compact ? 5 : 8) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: compact ? 11 : 13, weight: .semibold))
+                }
+                Text(title)
+                    .font(compact ? StillnessFont.labelMd.monospacedDigit() : StillnessFont.labelLg)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(labelColor)
+            .padding(.horizontal, compact ? 12 : 20)
+            .padding(.vertical, compact ? 7 : 12)
+            .background(
+                RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
+                    .fill(fillColor)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { isHovered = $0 }
+    }
+}
+
+struct StillnessFlowLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > 0 && currentX + size.width > maxWidth {
+                currentX = 0
+                currentY += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            usedWidth = max(usedWidth, currentX + size.width)
+            rowHeight = max(rowHeight, size.height)
+            currentX += size.width + spacing
+        }
+
+        return CGSize(width: usedWidth, height: currentY + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
+                currentX = bounds.minX
+                currentY += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: currentX, y: currentY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: size.width, height: size.height)
+            )
+            rowHeight = max(rowHeight, size.height)
+            currentX += size.width + spacing
+        }
+    }
+}

@@ -96,74 +96,62 @@ struct FocusSessionView: View {
 
     private var heroCard: some View {
         StillnessCard(cornerRadius: StillnessRadius.md, padding: 24) {
-            if model.isSessionActive {
-                activeHeroContent
-            } else {
-                idleHeroContent
+            Group {
+                if model.isSessionActive {
+                    activeHeroContent
+                } else {
+                    idleHeroContent
+                }
             }
+            .id(model.isSessionActive)
         }
-        .animation(.easeOut(duration: 0.15), value: model.isSessionActive)
     }
 
     private var idleHeroContent: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(alignment: .center, spacing: 24) {
+            HStack(alignment: .center, spacing: 20) {
                 VStack(alignment: .leading, spacing: 16) {
                     durationChipsRow
 
-                    HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        ZStack(alignment: .leading) {
-                            Text(model.selectedDurationMinutes >= 60 ? "00:00:00" : "00:00")
-                                .font(StillnessFont.monoLg)
-                                .tracking(-0.75)
-                                .hidden()
-                                .accessibilityHidden(true)
-                            Text(sessionClockText(seconds: model.selectedDurationMinutes * 60))
-                                .font(StillnessFont.monoLg)
-                                .tracking(-0.75)
-                                .foregroundStyle(StillnessColor.onSurface)
-                        }
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(sessionClockText(seconds: model.selectedDurationMinutes * 60))
+                            .font(StillnessFont.monoLg)
+                            .tracking(-0.75)
+                            .foregroundStyle(StillnessColor.onSurface)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         Text("Focus Shield · \(countText(model.domains.count, singular: "website")) queued")
                             .font(StillnessFont.bodyMd.monospacedDigit())
                             .foregroundStyle(StillnessColor.onSurfaceVariant)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .trailing, spacing: 8) {
-                    Button {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            model.startSession()
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text("Start Block Session")
-                                .font(StillnessFont.labelLg)
-                        }
-                        .foregroundStyle(StillnessColor.onPrimary)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 11)
-                        .background(
-                            RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
-                                .fill(StillnessColor.primary)
-                        )
+                    StillnessPrimaryButton(
+                        title: "Start Block Session",
+                        icon: "play.fill",
+                        isEnabled: model.canStartSession
+                    ) {
+                        model.startSession()
                     }
-                    .buttonStyle(.plain)
                     .keyboardShortcut(.return, modifiers: .command)
                     .help("Start Block Session (⌘Return)")
-                    .disabled(!model.canStartSession)
-                    .opacity(model.canStartSession ? 1 : 0.4)
 
-                    Text("Requires \(model.unlockFrictionDelay.label) continuous hold to end early")
-                        .font(StillnessFont.bodySm.monospacedDigit())
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
-                        .lineLimit(1)
+                    Text(
+                        model.domains.isEmpty
+                            ? "Enable or add at least one website to start"
+                            : "Requires \(model.unlockFrictionDelay.label) continuous hold to end early"
+                    )
+                    .font(StillnessFont.bodySm.monospacedDigit())
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 240, alignment: .trailing)
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
             }
 
             StillnessDivider()
@@ -198,7 +186,7 @@ struct FocusSessionView: View {
     }
 
     private var durationChipsRow: some View {
-        HStack(spacing: 8) {
+        StillnessFlowLayout(spacing: 8, lineSpacing: 8) {
             ForEach(FocusDuration.presets, id: \.self) { minutes in
                 let isSelected = model.durationOption == .preset(minutes)
                 DurationChip(
@@ -259,7 +247,7 @@ struct FocusSessionView: View {
                             }
                         }
 
-                        HStack(alignment: .firstTextBaseline, spacing: 16) {
+                        HStack(alignment: .firstTextBaseline, spacing: 14) {
                             ZStack(alignment: .leading) {
                                 Text(activeClockPlaceholder)
                                     .font(StillnessFont.monoLg)
@@ -273,11 +261,12 @@ struct FocusSessionView: View {
                                     .foregroundStyle(StillnessColor.onSurface)
                                     .lineLimit(1)
                             }
+                            .fixedSize(horizontal: true, vertical: false)
 
                             Text("\(countText(model.domains.count, singular: "website")) blocked")
                                 .font(StillnessFont.bodyMd.monospacedDigit())
                                 .foregroundStyle(StillnessColor.onSurfaceVariant)
-                                .lineLimit(1)
+                                .lineLimit(2)
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
@@ -303,18 +292,19 @@ struct FocusSessionView: View {
                             model.recordFrictionSave()
                         },
                         onComplete: {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                model.endSessionEarly()
-                            }
+                            model.endSessionEarly()
                         }
                     )
+                    .fixedSize(horizontal: true, vertical: false)
 
                     Text("Requires \(model.unlockFrictionDelay.label) continuous hold to end early")
                         .font(StillnessFont.bodySm.monospacedDigit())
                         .foregroundStyle(StillnessColor.onSurfaceVariant)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 240, alignment: .trailing)
                 }
-                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
             }
 
             StillnessDivider()
