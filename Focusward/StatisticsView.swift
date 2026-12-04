@@ -113,17 +113,19 @@ struct StatisticsView: View {
                         Text(timeframe == .today ? "Today's Focus Hours" : "Daily Focus Hours")
                             .font(StillnessFont.titleMd)
                             .foregroundStyle(StillnessColor.onSurface)
+                            .lineLimit(1)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
-                    HStack(spacing: 16) {
+                    HStack(spacing: 12) {
                         if timeframe == .today {
                             StillnessSegmentedControl(
                                 options: StatisticsClockFormat.allCases,
                                 selection: model.statisticsClockFormat,
                                 label: \.rawValue,
-                                isMonospaced: true
+                                isMonospaced: true,
+                                compact: true
                             ) { format in
                                 model.setStatisticsClockFormat(format)
                             }
@@ -201,6 +203,7 @@ struct StatisticsView: View {
             Text(label)
                 .font(StillnessFont.bodySm)
                 .foregroundStyle(StillnessColor.onSurfaceVariant)
+                .lineLimit(1)
         }
     }
 

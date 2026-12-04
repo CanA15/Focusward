@@ -258,11 +258,12 @@ struct StillnessSegmentedControl<Option: Hashable>: View {
     let selection: Option
     let label: (Option) -> String
     var isMonospaced: Bool = false
+    var compact: Bool = false
     var isEnabled: Bool = true
     let onSelect: (Option) -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: compact ? 2 : 4) {
             ForEach(options, id: \.self) { option in
                 let isSelected = option == selection
                 Button {
@@ -272,10 +273,15 @@ struct StillnessSegmentedControl<Option: Hashable>: View {
                     }
                 } label: {
                     Text(label(option))
-                        .font(isMonospaced ? StillnessFont.monoMd : StillnessFont.labelMd)
+                        .font(
+                            compact
+                                ? (isMonospaced ? StillnessFont.monoSm : StillnessFont.labelSm)
+                                : (isMonospaced ? StillnessFont.monoMd : StillnessFont.labelMd)
+                        )
                         .foregroundStyle(isSelected ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5)
+                        .lineLimit(1)
+                        .padding(.horizontal, compact ? 8 : 12)
+                        .padding(.vertical, compact ? 3 : 5)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous)
@@ -289,7 +295,7 @@ struct StillnessSegmentedControl<Option: Hashable>: View {
                 .disabled(!isEnabled)
             }
         }
-        .padding(4)
+        .padding(compact ? 3 : 4)
         .background {
             RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
                 .fill(StillnessColor.segmentedTrack)
@@ -576,6 +582,7 @@ struct StillnessHoldButton: View {
         }
         .overlay {
             HoldMouseOverlay(
+                isHolding: tracker.isHolding,
                 onPressBegan: beginHold,
                 onPressEnded: cancelHold
             )
@@ -610,6 +617,11 @@ struct StillnessHoldButton: View {
 
         holdTask = Task { @MainActor in
             while !Task.isCancelled {
+                // Verify the physical left mouse button is still down so a swallowed mouseUp can never complete hands-free.
+                if (NSEvent.pressedMouseButtons & 1) == 0 {
+                    cancelHold()
+                    return
+                }
                 let outcome = tracker.tick(at: Date())
                 switch outcome {
                 case .idle:
@@ -643,6 +655,7 @@ struct StillnessHoldButton: View {
 
 /// Native AppKit press monitor that tracks left-mouse down/drag/up directly without SwiftUI gesture cancellation.
 private struct HoldMouseOverlay: NSViewRepresentable {
+    let isHolding: Bool
     let onPressBegan: () -> Void
     let onPressEnded: () -> Void
 
@@ -656,6 +669,7 @@ private struct HoldMouseOverlay: NSViewRepresentable {
     func updateNSView(_ nsView: HoldPressNSView, context: Context) {
         nsView.onPressBegan = onPressBegan
         nsView.onPressEnded = onPressEnded
+        nsView.syncHoldingState(isHolding)
     }
 }
 
@@ -667,18 +681,18 @@ private final class HoldPressNSView: NSView {
 
     private var isTrackingPress = false
 
+    func syncHoldingState(_ isHolding: Bool) {
+        if !isHolding {
+            isTrackingPress = false
+        }
+    }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if let oldWindow = window {
-            NotificationCenter.default.removeObserver(
-                self,
-                name: NSWindow.didResignKeyNotification,
-                object: oldWindow
-            )
-        }
+        NotificationCenter.default.removeObserver(self)
         if isTrackingPress {
             endTracking()
         }
@@ -690,20 +704,41 @@ private final class HoldPressNSView: NSView {
         guard let window else { return }
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(handleWindowResignKey),
+            selector: #selector(handleCancelNotification),
             name: NSWindow.didResignKeyNotification,
             object: window
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleCancelNotification),
+            name: NSWindow.willCloseNotification,
+            object: window
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleCancelNotification),
+            name: NSApplication.didResignActiveNotification,
+            object: NSApp
+        )
     }
 
-    @objc private func handleWindowResignKey(_ notification: Notification) {
+    @objc private func handleCancelNotification(_ notification: Notification) {
         endTrackingIfNeeded()
     }
 
     override func mouseDown(with event: NSEvent) {
+        guard !event.modifierFlags.contains(.control) else { return }
         guard !isTrackingPress else { return }
         isTrackingPress = true
         onPressBegan?()
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        endTrackingIfNeeded()
+    }
+
+    override func otherMouseDown(with event: NSEvent) {
+        endTrackingIfNeeded()
     }
 
     override func mouseDragged(with event: NSEvent) {
