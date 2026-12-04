@@ -90,6 +90,7 @@ struct FocusSessionView: View {
                 style: .secondary
             )
         }
+        .frame(minHeight: 68, alignment: .center)
     }
 
     // MARK: - Hero Card
@@ -114,17 +115,25 @@ struct FocusSessionView: View {
                     durationChipsRow
 
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
-                        Text(sessionClockText(seconds: model.selectedDurationMinutes * 60))
-                            .font(StillnessFont.monoLg)
-                            .tracking(-0.75)
-                            .foregroundStyle(StillnessColor.onSurface)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                        ZStack(alignment: .leading) {
+                            Text("0:00:00")
+                                .font(StillnessFont.monoLg)
+                                .tracking(-0.75)
+                                .hidden()
+                                .accessibilityHidden(true)
+
+                            Text(sessionClockText(seconds: model.selectedDurationMinutes * 60))
+                                .font(StillnessFont.monoLg)
+                                .tracking(-0.75)
+                                .foregroundStyle(StillnessColor.onSurface)
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
 
                         Text("Focus Shield · \(countText(model.domains.count, singular: "website")) queued")
                             .font(StillnessFont.bodyMd.monospacedDigit())
                             .foregroundStyle(StillnessColor.onSurfaceVariant)
-                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,7 +158,7 @@ struct FocusSessionView: View {
                     .foregroundStyle(StillnessColor.onSurfaceVariant)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 240, alignment: .trailing)
+                    .frame(maxWidth: 220, alignment: .trailing)
                 }
                 .layoutPriority(1)
             }
@@ -329,11 +338,10 @@ struct FocusSessionView: View {
     }
 
     private var activeClockPlaceholder: String {
-        guard let start = model.sessionStart, let end = model.sessionEnd else { return "00:00" }
+        guard let start = model.sessionStart, let end = model.sessionEnd else { return "0:00:00" }
         let totalSeconds = Int(max(0, end.timeIntervalSince(start)))
         if totalSeconds >= 86_400 { return "00d 00:00:00" }
-        if totalSeconds >= 3_600 { return "00:00:00" }
-        return "00:00"
+        return "0:00:00"
     }
 
     private var activeSessionTotalLabel: String {
@@ -559,18 +567,19 @@ private struct EditableSessionSiteRow: View {
 
             Spacer(minLength: 12)
 
-            if isHovered {
-                Button(action: onRemove) {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
-                        .frame(width: 28, height: 28)
-                        .background(StillnessColor.surfaceContainerLow, in: RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(site.domain)")
-                .help("Remove \(site.domain)")
+            Button(action: onRemove) {
+                Image(systemName: "trash")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                    .frame(width: 28, height: 28)
+                    .background(StillnessColor.surfaceContainerLow, in: RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
             }
+            .buttonStyle(.plain)
+            .opacity(isHovered ? 1 : 0)
+            .allowsHitTesting(isHovered)
+            .accessibilityLabel("Remove \(site.domain)")
+            .help("Remove \(site.domain)")
 
             Toggle("Block \(site.domain)", isOn: toggleBinding)
                 .labelsHidden()
