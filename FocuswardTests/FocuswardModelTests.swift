@@ -381,6 +381,36 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(redirects.map(\.tabURL), ["https://youtube.com/"])
     }
 
+    func testRecordsBlockedAttemptsFocusTimeAndFrictionSavesIntoStatistics() async throws {
+        var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
+        let browsers = FakeBrowsers(urls: ["https://m.youtube.com/watch?v=123"])
+        let store = try makeStore()
+        let model = makeModel(browsers: browsers, store: store, now: { currentTime })
+
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+
+        await model.monitorBrowsers(at: currentTime)
+        model.recordFrictionSave()
+
+        currentTime = currentTime.addingTimeInterval(10 * 60)
+        model.endSessionEarly()
+
+        let summary = model.statisticsSummary(for: .today, at: currentTime)
+        XCTAssertEqual(summary.totalBlockedAttempts, 1)
+        XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["youtube.com"])
+        XCTAssertEqual(summary.frictionSaves, 1)
+        XCTAssertEqual(summary.totalFocusSeconds, 10 * 60, accuracy: 0.1)
+
+        // Verify persistence across relaunch
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
+        let restoredSummary = restored.statisticsSummary(for: .today, at: currentTime)
+        XCTAssertEqual(restoredSummary.totalBlockedAttempts, 1)
+        XCTAssertEqual(restoredSummary.frictionSaves, 1)
+        XCTAssertEqual(restoredSummary.totalFocusSeconds, 10 * 60, accuracy: 0.1)
+    }
+
     private func makeModel(
         browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }

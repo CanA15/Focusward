@@ -13,6 +13,8 @@ final class SessionStore {
         static let earlyEndRemainingSeconds = "earlyEndRemainingSeconds"
         static let dailyLimits = "dailyLimits"
         static let unreadableDailyLimits = "unreadableDailyLimits"
+        static let focusStatistics = "focusStatistics"
+        static let unreadableFocusStatistics = "unreadableFocusStatistics"
     }
 
     private let defaults: UserDefaults
@@ -105,6 +107,22 @@ final class SessionStore {
 
     func saveDailyLimits(_ dailyLimits: DailyLimits) throws {
         defaults.set(try PropertyListEncoder().encode(dailyLimits), forKey: Key.dailyLimits)
+    }
+
+    // An unreadable value moves to a separate key, so that a later save cannot replace the user's data.
+    func loadStatistics() throws -> FocusStatistics? {
+        guard let data = defaults.data(forKey: Key.focusStatistics) else { return nil }
+        do {
+            return try PropertyListDecoder().decode(FocusStatistics.self, from: data)
+        } catch {
+            defaults.set(data, forKey: Key.unreadableFocusStatistics)
+            defaults.removeObject(forKey: Key.focusStatistics)
+            throw error
+        }
+    }
+
+    func saveStatistics(_ statistics: FocusStatistics) throws {
+        defaults.set(try PropertyListEncoder().encode(statistics), forKey: Key.focusStatistics)
     }
 
     func clearSession() {

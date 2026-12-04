@@ -40,6 +40,7 @@ final class FocuswardModel {
     private(set) var dailyDraftAllowanceMinutes = 30
     private(set) var dailyLimitsMessage: String
     private(set) var dailyRedirectedTabCount = 0
+    private(set) var statistics: FocusStatistics
 
     private let store: SessionStore
     private let browserAutomation: any BrowserTabAutomation
@@ -77,12 +78,19 @@ final class FocuswardModel {
             initialCustomDurationMinutes = min(max(preferredDuration, 0), FocusDuration.maximumMinutes)
         }
 
+        var restoredStatistics = (try? store.loadStatistics()) ?? FocusStatistics()
+        var statisticsChanged = false
+
         let initialSessionStart: Date?
         let initialSessionEnd: Date?
         if let storedEnd = store.sessionEnd, storedEnd > currentDate {
             initialSessionStart = store.sessionStart
             initialSessionEnd = storedEnd
         } else {
+            if let storedStart = store.sessionStart, let storedEnd = store.sessionEnd, storedEnd > storedStart {
+                restoredStatistics.recordFocusSession(from: storedStart, to: storedEnd, completed: true)
+                statisticsChanged = true
+            }
             store.clearSession()
             initialSessionStart = nil
             initialSessionEnd = nil
@@ -100,6 +108,11 @@ final class FocuswardModel {
         self.sessionEnd = initialSessionEnd
         self.dailyLimits = restoredDailyLimits
         self.dailyLimitsMessage = initialDailyLimitsMessage
+        self.statistics = restoredStatistics
+
+        if statisticsChanged {
+            persistStatistics()
+        }
 
         refreshDailyLimits(at: currentDate)
         updateMonitor()
@@ -359,7 +372,27 @@ final class FocuswardModel {
 
     func endSessionEarly() {
         guard isSessionActive else { return }
-        finishSession(message: "Session ended early")
+        finishSession(message: "Session ended early", completed: false, at: now())
+    }
+
+    func recordFrictionSave() {
+        statistics.recordFrictionSave(at: now())
+        persistStatistics()
+    }
+
+    func statisticsSummary(
+        for timeframe: StatisticsTimeframe,
+        at date: Date? = nil,
+        calendar: Calendar = .current
+    ) -> StatisticsSummary {
+        let queryDate = date ?? now()
+        let activeStart = isSessionActive(at: queryDate) ? sessionStart : nil
+        return statistics.summary(
+            for: timeframe,
+            asOf: queryDate,
+            activeSessionStart: activeStart,
+            calendar: calendar
+        )
     }
 
     private func isSessionActive(at date: Date) -> Bool {
@@ -387,7 +420,7 @@ final class FocuswardModel {
 
     func monitorBrowsers(at date: Date) async {
         if let end = sessionEnd, end <= date {
-            finishSession(message: "Session complete")
+            finishSession(message: "Session complete", completed: true, at: end)
         }
         guard sessionEnd != nil || dailyLimits.isActive else { return }
         refreshDailyLimits(at: date)
@@ -406,6 +439,8 @@ final class FocuswardModel {
                     let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         sessionRedirects += 1
+                        let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
+                        statistics.recordBlockedAttempt(domain: matchedRule, at: date)
                     }
                 } catch {
                     errors.append(error.localizedDescription)
@@ -424,11 +459,16 @@ final class FocuswardModel {
                     )
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         dailyRedirects += 1
+                        statistics.recordBlockedAttempt(domain: site.domain, at: date)
                     }
                 } catch {
                     errors.append(error.localizedDescription)
                 }
             }
+        }
+
+        if sessionRedirects > 0 || dailyRedirects > 0 {
+            persistStatistics()
         }
 
         if sessionEnd != nil {
@@ -497,7 +537,14 @@ final class FocuswardModel {
         "Blocked \(count) browser tab\(count == 1 ? "" : "s")"
     }
 
-    private func finishSession(message: String) {
+    private func finishSession(message: String, completed: Bool, at date: Date) {
+        if let start = sessionStart {
+            let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
+            if effectiveEnd > start {
+                statistics.recordFocusSession(from: start, to: effectiveEnd, completed: completed)
+                persistStatistics()
+            }
+        }
         sessionStart = nil
         sessionEnd = nil
         store.clearSession()
@@ -524,5 +571,9 @@ final class FocuswardModel {
         } catch {
             dailyLimitsMessage = "Focusward could not save the Daily Limits. \(error.localizedDescription)"
         }
+    }
+
+    private func persistStatistics() {
+        try? store.saveStatistics(statistics)
     }
 }
