@@ -27,7 +27,7 @@ struct ContentView: View {
                     case .dailyLimits:
                         DailyLimitsView()
                     case .statistics:
-                        StatisticsPlaceholderView()
+                        StatisticsView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -239,13 +239,5 @@ private struct ProtectionStatusCard: View {
         case .blockSession:
             return "\(countText(model.domains.count, singular: "website")) selected"
         }
-    }
-}
-
-private struct StatisticsPlaceholderView: View {
-    var body: some View {
-        Text("Statistics")
-            .font(StillnessFont.headlineLg)
-            .foregroundStyle(StillnessColor.onSurface)
     }
 }

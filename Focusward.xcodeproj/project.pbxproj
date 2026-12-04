@@ -28,6 +28,7 @@
 		B10000000000000000000050 /* StillnessDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* StillnessDesignSystem.swift */; };
 		B10000000000000000000051 /* FocusStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* FocusStatistics.swift */; };
 		B10000000000000000000052 /* FocusStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000052 /* FocusStatisticsTests.swift */; };
+		B10000000000000000000053 /* StatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000053 /* StatisticsView.swift */; };
 		B10000000000000000000008 /* blocked.html in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000018 /* blocked.html */; };
 		B10000000000000000000009 /* DomainMatcherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* DomainMatcherTests.swift */; };
 		B10000000000000000000030 /* QuitPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* QuitPolicyTests.swift */; };
@@ -73,6 +74,7 @@
 		A10000000000000000000050 /* StillnessDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillnessDesignSystem.swift; sourceTree = "<group>"; };
 		A10000000000000000000051 /* FocusStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStatistics.swift; sourceTree = "<group>"; };
 		A10000000000000000000052 /* FocusStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStatisticsTests.swift; sourceTree = "<group>"; };
+		A10000000000000000000053 /* StatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000018 /* blocked.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = blocked.html; sourceTree = "<group>"; };
 		A10000000000000000000019 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A10000000000000000000049 /* Focusward.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Focusward.entitlements; sourceTree = "<group>"; };
@@ -132,6 +134,7 @@
 				A10000000000000000000017 /* ContentView.swift */,
 				A10000000000000000000039 /* FocusSessionView.swift */,
 				A10000000000000000000040 /* DailyLimitsView.swift */,
+				A10000000000000000000053 /* StatisticsView.swift */,
 				A10000000000000000000041 /* MenuBarContentView.swift */,
 				A10000000000000000000042 /* SharedControls.swift */,
 				A10000000000000000000050 /* StillnessDesignSystem.swift */,
@@ -281,6 +284,7 @@
 				B10000000000000000000007 /* ContentView.swift in Sources */,
 				B10000000000000000000039 /* FocusSessionView.swift in Sources */,
 				B10000000000000000000040 /* DailyLimitsView.swift in Sources */,
+				B10000000000000000000053 /* StatisticsView.swift in Sources */,
 				B10000000000000000000041 /* MenuBarContentView.swift in Sources */,
 				B10000000000000000000042 /* SharedControls.swift in Sources */,
 				B10000000000000000000050 /* StillnessDesignSystem.swift in Sources */,
