@@ -13,9 +13,13 @@ struct StatisticsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     pageHeader
-                    kpiRow(summary: summary)
-                    focusChartCard(summary: summary)
-                    mostBlockedCard(summary: summary)
+                    // A new timeframe replaces the cards at once instead of morphing bars between layouts.
+                    Group {
+                        kpiRow(summary: summary)
+                        focusChartCard(summary: summary)
+                        mostBlockedCard(summary: summary)
+                    }
+                    .transaction(value: timeframe) { $0.animation = nil }
                 }
                 .frame(maxWidth: 880, alignment: .leading)
                 .padding(.horizontal, 32)
@@ -107,6 +111,7 @@ struct StatisticsView: View {
 
         return StillnessCard(cornerRadius: StillnessRadius.md, padding: 20) {
             VStack(alignment: .leading, spacing: 16) {
+                // Only the clock format control depends on the timeframe, so the title and chart never shift.
                 HStack(alignment: .center, spacing: 12) {
                     HStack(spacing: 8) {
                         Image(systemName: "chart.bar.xaxis")
@@ -120,29 +125,20 @@ struct StatisticsView: View {
 
                     Spacer(minLength: 8)
 
-                    HStack(spacing: 12) {
-                        if timeframe == .today {
-                            StillnessSegmentedControl(
-                                options: StatisticsClockFormat.allCases,
-                                selection: model.statisticsClockFormat,
-                                label: \.rawValue,
-                                isMonospaced: true,
-                                compact: true
-                            ) { format in
-                                model.setStatisticsClockFormat(format)
-                            }
-                            .help("Switch between 12-hour (AM/PM) and 24-hour time")
+                    if timeframe == .today {
+                        StillnessSegmentedControl(
+                            options: StatisticsClockFormat.allCases,
+                            selection: model.statisticsClockFormat,
+                            label: \.rawValue,
+                            isMonospaced: true,
+                            compact: true
+                        ) { format in
+                            model.setStatisticsClockFormat(format)
                         }
-
-                        legendItem(color: StillnessColor.primary, label: "Focus session")
-                        if timeframe == .thirtyDays, let peakBar, peakBar.hours > 0 {
-                            legendItem(color: StillnessColor.secondary, label: "Peak day (\(peakBar.valueLabel))")
-                        } else {
-                            legendItem(color: StillnessColor.secondary, label: timeframe == .today ? "Peak window" : "Peak day")
-                        }
+                        .help("Switch between 12-hour (AM/PM) and 24-hour time")
                     }
                 }
-                .frame(minHeight: 28, alignment: .center)
+                .frame(height: 28, alignment: .center)
 
                 StillnessDivider()
 
@@ -194,6 +190,28 @@ struct StatisticsView: View {
                 }
                 .frame(height: 184)
                 .padding(.top, 4)
+
+                // The legend sits below the chart, left-aligned, so its changing peak label moves nothing else.
+                HStack(spacing: 16) {
+                    legendItem(color: StillnessColor.primary, label: "Focus session")
+                    legendItem(color: StillnessColor.secondary, label: peakLegendLabel(peakBar: peakBar))
+                }
+                .frame(height: 16, alignment: .leading)
+            }
+        }
+    }
+
+    private func peakLegendLabel(peakBar: FocusChartBar?) -> String {
+        switch timeframe {
+        case .today:
+            "Peak window"
+        case .sevenDays:
+            "Peak day"
+        case .thirtyDays:
+            if let peakBar, peakBar.hours > 0 {
+                "Peak day (\(peakBar.valueLabel))"
+            } else {
+                "Peak day"
             }
         }
     }
