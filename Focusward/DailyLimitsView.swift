@@ -161,6 +161,7 @@ struct DailyLimitsView: View {
                 }
             }
         }
+        .frame(minHeight: 68, alignment: .center)
     }
 
     // MARK: - Summary Card
@@ -215,7 +216,11 @@ struct DailyLimitsView: View {
                     )
                     .font(StillnessFont.bodySm.monospacedDigit())
                     .foregroundStyle(StillnessColor.onSurfaceVariant)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 }
+                .frame(minHeight: 54, alignment: .trailing)
             }
         }
     }
@@ -392,40 +397,48 @@ private struct DailyLimitRow: View {
 
             // Middle: Usage readout + progress bar
             VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(min(site.usedMinutes, site.allowanceMinutes))m / \(site.allowanceMinutes)m")
                         .font(StillnessFont.monoSm)
                         .foregroundStyle(StillnessColor.onSurfaceVariant)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 4)
 
                     statusReadout
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 StillnessProgressBar(progress: usedRatio, fill: barFill, height: 8)
             }
             .frame(maxWidth: .infinity)
 
-            // Right: Stepper + per-site toggle (or active break controls)
-            HStack(spacing: 12) {
-                if !isMasterActive && isHovered {
-                    Button(action: remove) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(StillnessColor.onSurfaceVariant)
-                            .frame(width: 26, height: 26)
-                            .background(StillnessColor.surfaceContainerLow, in: RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
+            // Right: Fixed-width action slots so hovering or toggling Limits On/Off never shifts bars
+            HStack(spacing: 10) {
+                Button(action: remove) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(StillnessColor.onSurfaceVariant)
+                        .frame(width: 26, height: 26)
+                        .background(StillnessColor.surfaceContainerLow, in: RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .opacity(!isMasterActive && isHovered ? 1 : 0)
+                .allowsHitTesting(!isMasterActive && isHovered)
+                .accessibilityLabel("Remove \(site.domain)")
+                .help("Remove \(site.domain)")
+
+                ZStack {
+                    if isMasterActive && site.isEnabled && (site.activeBreak != nil || model.canStartDailyBreak(for: site.domain)) {
+                        activeBreakControl
+                    } else {
+                        allowanceStepper
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(site.domain)")
-                    .help("Remove \(site.domain)")
                 }
-
-                if isMasterActive && site.isEnabled {
-                    activeBreakControl
-                }
-
-                allowanceStepper
+                .frame(width: 112)
 
                 Toggle("Enable daily limit for \(site.domain)", isOn: siteToggleBinding)
                     .labelsHidden()
@@ -488,10 +501,9 @@ private struct DailyLimitRow: View {
                 Text("End break")
                     .font(StillnessFont.labelSm)
                     .foregroundStyle(StillnessColor.onPrimary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(StillnessColor.primary, in: Capsule())
-                    .contentShape(Capsule())
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(StillnessColor.primary, in: RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
             }
             .buttonStyle(.plain)
         } else if model.canStartDailyBreak(for: site.domain) {
@@ -499,10 +511,9 @@ private struct DailyLimitRow: View {
                 Text("Take break")
                     .font(StillnessFont.labelSm)
                     .foregroundStyle(StillnessColor.onSecondaryContainer)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(StillnessColor.secondaryContainer, in: Capsule())
-                    .contentShape(Capsule())
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .background(StillnessColor.secondaryContainer, in: RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -526,7 +537,8 @@ private struct DailyLimitRow: View {
             Text("\(site.allowanceMinutes)m")
                 .font(StillnessFont.monoMd)
                 .foregroundStyle(StillnessColor.onSurface)
-                .frame(minWidth: 42)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
 
             Button {
