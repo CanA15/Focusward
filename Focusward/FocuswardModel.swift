@@ -26,10 +26,11 @@ private struct ShieldPageError: LocalizedError {
 final class FocuswardModel {
     static let shared = FocuswardModel()
 
-    private(set) var domains: [String]
+    private(set) var sessionSites: [SessionSite]
     var draftDomain = ""
     private(set) var durationOption: DurationOption
     private(set) var customDurationMinutes: Int
+    private(set) var unlockFrictionDelay: UnlockFrictionDelay
     private(set) var sessionStart: Date?
     private(set) var sessionEnd: Date?
     private(set) var automationMessage = "Ready"
@@ -91,9 +92,10 @@ final class FocuswardModel {
         self.browserAutomation = browserAutomation
         self.monitorsBrowsersAutomatically = monitorsBrowsersAutomatically
         self.now = now
-        self.domains = store.domains
+        self.sessionSites = store.sessionSites
         self.durationOption = initialDurationOption
         self.customDurationMinutes = initialCustomDurationMinutes
+        self.unlockFrictionDelay = store.unlockFrictionDelay
         self.sessionStart = initialSessionStart
         self.sessionEnd = initialSessionEnd
         self.dailyLimits = restoredDailyLimits
@@ -101,6 +103,14 @@ final class FocuswardModel {
 
         refreshDailyLimits(at: currentDate)
         updateMonitor()
+    }
+
+    var domains: [String] {
+        sessionSites.filter(\.isBlocked).map(\.domain)
+    }
+
+    var allowedSessionSitesCount: Int {
+        sessionSites.filter { !$0.isBlocked }.count
     }
 
     var isSessionActive: Bool {
@@ -159,23 +169,43 @@ final class FocuswardModel {
     }
 
     func addDraftDomain() {
-        guard let normalized = DomainMatcher.normalizeRule(draftDomain) else { return }
-
-        if !domains.contains(normalized) {
-            domains.append(normalized)
-            domains.sort()
-            store.domains = domains
-        }
+        guard addSessionSite(draftDomain) else { return }
         draftDomain = ""
+    }
+
+    @discardableResult
+    func addSessionSite(_ rawValue: String) -> Bool {
+        guard let normalized = DomainMatcher.normalizeRule(rawValue) else { return false }
+
+        if let index = sessionSites.firstIndex(where: { $0.domain == normalized }) {
+            if !sessionSites[index].isBlocked {
+                sessionSites[index].isBlocked = true
+                store.sessionSites = sessionSites
+            }
+        } else {
+            sessionSites.append(SessionSite(domain: normalized, isBlocked: true))
+            sessionSites.sort { $0.domain < $1.domain }
+            store.sessionSites = sessionSites
+        }
+
         if isSessionActive {
             endDailyBreaksBlockedBySession()
         }
+        return true
+    }
+
+    func setSessionSiteBlocked(_ domain: String, isBlocked: Bool) {
+        guard !isSessionActive else { return }
+        guard let index = sessionSites.firstIndex(where: { $0.domain == domain }) else { return }
+        guard sessionSites[index].isBlocked != isBlocked else { return }
+        sessionSites[index].isBlocked = isBlocked
+        store.sessionSites = sessionSites
     }
 
     func removeDomain(_ domain: String) {
         guard !isSessionActive else { return }
-        domains.removeAll { $0 == domain }
-        store.domains = domains
+        sessionSites.removeAll { $0.domain == domain }
+        store.sessionSites = sessionSites
     }
 
     func selectDuration(_ option: DurationOption) {
@@ -183,6 +213,12 @@ final class FocuswardModel {
             return
         }
         durationOption = option
+        persistPreferredDuration()
+    }
+
+    func setCustomDuration(hours: Int, minutes: Int) {
+        customDurationMinutes = FocusDuration.totalMinutes(hours: hours, minutes: minutes)
+        durationOption = .custom
         persistPreferredDuration()
     }
 
@@ -194,6 +230,12 @@ final class FocuswardModel {
     func setCustomMinutes(_ minutes: Int) {
         customDurationMinutes = FocusDuration.totalMinutes(hours: customHours, minutes: minutes)
         persistPreferredDuration()
+    }
+
+    func setUnlockFrictionDelay(_ delay: UnlockFrictionDelay) {
+        guard !isSessionActive else { return }
+        unlockFrictionDelay = delay
+        store.unlockFrictionDelay = delay
     }
 
     func startSession() {

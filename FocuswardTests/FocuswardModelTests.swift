@@ -187,7 +187,7 @@ final class FocuswardModelTests: XCTestCase {
 
         model.draftDomain = "youtube.com"
         model.addDraftDomain()
-        model.selectDuration(.preset(60))
+        model.setCustomDuration(hours: 1, minutes: 0)
         model.startSession()
         let end = try XCTUnwrap(model.sessionEnd)
 
@@ -353,6 +353,32 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(items["mode"], "session")
         XCTAssertNil(items["left"])
         XCTAssertEqual(items["host"], "a&mode=daily&left=99.youtube.com")
+    }
+
+    func testTogglingSessionSitesRespectsActiveLockAndOnlyBlocksEnabledSites() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let browsers = FakeBrowsers(urls: ["https://youtube.com/", "https://reddit.com/"])
+        let model = try makeModel(browsers: browsers, now: { start })
+
+        model.addSessionSite("youtube.com")
+        model.addSessionSite("reddit.com")
+        model.setSessionSiteBlocked("reddit.com", isBlocked: false)
+        model.setUnlockFrictionDelay(.thirty)
+
+        XCTAssertEqual(model.domains, ["youtube.com"])
+        XCTAssertEqual(model.allowedSessionSitesCount, 1)
+        XCTAssertEqual(model.unlockFrictionDelay, .thirty)
+
+        model.startSession()
+        // Toggles and friction delay stay locked while a session is active.
+        model.setSessionSiteBlocked("youtube.com", isBlocked: false)
+        model.setUnlockFrictionDelay(.sixty)
+        XCTAssertEqual(model.domains, ["youtube.com"])
+        XCTAssertEqual(model.unlockFrictionDelay, .thirty)
+
+        await model.monitorBrowsers(at: start)
+        let redirects = await browsers.redirects
+        XCTAssertEqual(redirects.map(\.tabURL), ["https://youtube.com/"])
     }
 
     private func makeModel(

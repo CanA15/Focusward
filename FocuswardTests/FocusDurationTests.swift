@@ -28,5 +28,15 @@ final class FocusDurationTests: XCTestCase {
         XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 60), "1 hr")
         XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 240), "4 hr")
         XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 90), "1 hr 30 min")
+        XCTAssertEqual(FocusDuration.presetChipLabel(totalMinutes: 25), "25 min")
+        XCTAssertEqual(FocusDuration.presetChipLabel(totalMinutes: 90), "90 min")
+        XCTAssertEqual(FocusDuration.presetChipLabel(totalMinutes: 120), "2 hrs")
+    }
+
+    func testUnlockFrictionDelayCasesAndLabels() {
+        XCTAssertEqual(UnlockFrictionDelay.allCases.map(\.rawValue), [15, 30, 60])
+        XCTAssertEqual(UnlockFrictionDelay.fifteen.label, "15s")
+        XCTAssertEqual(UnlockFrictionDelay.thirty.seconds, 30)
+        XCTAssertEqual(UnlockFrictionDelay.sixty.label, "60s")
     }
 }

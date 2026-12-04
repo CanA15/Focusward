@@ -81,6 +81,43 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertNil(store.sessionEnd)
     }
 
+    func testMigratesLegacyDomainsAndPersistsSessionSiteRules() throws {
+        let defaults = try makeDefaults()
+        let store = SessionStore(defaults: defaults)
+        store.domains = ["youtube.com", "reddit.com"]
+
+        XCTAssertEqual(
+            store.sessionSites,
+            [
+                SessionSite(domain: "reddit.com", isBlocked: true),
+                SessionSite(domain: "youtube.com", isBlocked: true),
+            ]
+        )
+
+        store.sessionSites = [
+            SessionSite(domain: "reddit.com", isBlocked: false),
+            SessionSite(domain: "youtube.com", isBlocked: true),
+        ]
+
+        let restored = SessionStore(defaults: defaults)
+        XCTAssertEqual(restored.sessionSites.count, 2)
+        XCTAssertEqual(restored.domains, ["youtube.com"])
+        XCTAssertEqual(restored.sessionSites.first { $0.domain == "reddit.com" }?.isBlocked, false)
+    }
+
+    func testValidatesUnlockFrictionDelayPreference() throws {
+        let defaults = try makeDefaults()
+        let store = SessionStore(defaults: defaults)
+
+        XCTAssertEqual(store.unlockFrictionDelay, .fifteen)
+
+        store.unlockFrictionDelay = .sixty
+        XCTAssertEqual(SessionStore(defaults: defaults).unlockFrictionDelay, .sixty)
+
+        defaults.set(999, forKey: "unlockFrictionSeconds")
+        XCTAssertEqual(SessionStore(defaults: defaults).unlockFrictionDelay, .defaultDelay)
+    }
+
     private func makeDefaults() throws -> UserDefaults {
         let suiteName = "FocuswardTests.\(UUID().uuidString)"
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }

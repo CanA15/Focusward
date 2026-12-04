@@ -1,10 +1,37 @@
+import Foundation
+
 enum DurationOption: Hashable {
     case preset(Int)
     case custom
 }
 
+enum UnlockFrictionDelay: Int, CaseIterable, Codable, Identifiable, Sendable {
+    case fifteen = 15
+    case thirty = 30
+    case sixty = 60
+
+    static let defaultDelay: UnlockFrictionDelay = .fifteen
+
+    var id: Int { rawValue }
+
+    var seconds: TimeInterval {
+        TimeInterval(rawValue)
+    }
+
+    var label: String {
+        "\(rawValue)s"
+    }
+}
+
+struct SessionSite: Codable, Equatable, Identifiable, Sendable {
+    let domain: String
+    var isBlocked: Bool
+
+    var id: String { domain }
+}
+
 enum FocusDuration {
-    static let presets = [25, 45, 60, 120, 240]
+    static let presets = [25, 45, 90, 120]
     static let defaultMinutes = 45
     static let maximumHours = 720
     static let maximumMinutes = maximumHours * 60
@@ -38,5 +65,16 @@ enum FocusDuration {
         guard components.hours > 0 else { return "\(components.minutes) min" }
         guard components.minutes > 0 else { return "\(components.hours) hr" }
         return "\(components.hours) hr \(components.minutes) min"
+    }
+
+    static func presetChipLabel(totalMinutes: Int) -> String {
+        if totalMinutes < 120 {
+            return "\(totalMinutes) min"
+        }
+        let components = components(totalMinutes: totalMinutes)
+        if components.minutes == 0 {
+            return components.hours == 1 ? "1 hr" : "\(components.hours) hrs"
+        }
+        return "\(components.hours)h \(components.minutes)m"
     }
 }

@@ -3,7 +3,10 @@ import Foundation
 final class SessionStore {
     private enum Key {
         static let domains = "domains"
+        static let sessionSites = "sessionSites"
+        static let unreadableSessionSites = "unreadableSessionSites"
         static let preferredDurationMinutes = "preferredDurationMinutes"
+        static let unlockFrictionSeconds = "unlockFrictionSeconds"
         static let sessionStart = "sessionStart"
         static let sessionEnd = "sessionEnd"
         static let earlyEndReadyAt = "earlyEndReadyAt"
@@ -21,6 +24,48 @@ final class SessionStore {
     var domains: [String] {
         get { defaults.stringArray(forKey: Key.domains) ?? [] }
         set { defaults.set(newValue, forKey: Key.domains) }
+    }
+
+    var sessionSites: [SessionSite] {
+        get {
+            if let data = defaults.data(forKey: Key.sessionSites) {
+                do {
+                    let decoded = try PropertyListDecoder().decode([SessionSite].self, from: data)
+                    var uniqueByDomain: [String: Bool] = [:]
+                    for site in decoded {
+                        guard let normalized = DomainMatcher.normalizeRule(site.domain) else { continue }
+                        uniqueByDomain[normalized] = (uniqueByDomain[normalized] ?? false) || site.isBlocked
+                    }
+                    return uniqueByDomain
+                        .map { SessionSite(domain: $0.key, isBlocked: $0.value) }
+                        .sorted { $0.domain < $1.domain }
+                } catch {
+                    defaults.set(data, forKey: Key.unreadableSessionSites)
+                    defaults.removeObject(forKey: Key.sessionSites)
+                }
+            }
+            return domains
+                .compactMap { DomainMatcher.normalizeRule($0) }
+                .reduce(into: Set<String>()) { $0.insert($1) }
+                .sorted()
+                .map { SessionSite(domain: $0, isBlocked: true) }
+        }
+        set {
+            if let data = try? PropertyListEncoder().encode(newValue) {
+                defaults.set(data, forKey: Key.sessionSites)
+            }
+            domains = newValue.filter(\.isBlocked).map(\.domain)
+        }
+    }
+
+    var unlockFrictionDelay: UnlockFrictionDelay {
+        get {
+            let stored = defaults.integer(forKey: Key.unlockFrictionSeconds)
+            return UnlockFrictionDelay(rawValue: stored) ?? .defaultDelay
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.unlockFrictionSeconds)
+        }
     }
 
     var sessionStart: Date? {
