@@ -906,19 +906,19 @@ struct StillnessFlowLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var currentX = bounds.minX
-        var currentY = bounds.minY
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
         var rowHeight: CGFloat = 0
 
         for subview in subviews {
             let size = subview.sizeThatFits(.unspecified)
-            if currentX > bounds.minX && currentX + size.width > bounds.maxX {
-                currentX = bounds.minX
+            if currentX > 0 && currentX + size.width > bounds.width + 0.5 {
+                currentX = 0
                 currentY += rowHeight + lineSpacing
                 rowHeight = 0
             }
             subview.place(
-                at: CGPoint(x: currentX, y: currentY),
+                at: CGPoint(x: bounds.minX + currentX, y: bounds.minY + currentY),
                 anchor: .topLeading,
                 proposal: ProposedViewSize(width: size.width, height: size.height)
             )
