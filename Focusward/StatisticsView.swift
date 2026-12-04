@@ -82,7 +82,7 @@ struct StatisticsView: View {
                 icon: "checkmark.shield",
                 iconColor: StillnessColor.secondary,
                 value: "\(summary.frictionSaves)",
-                subtitle: "Aborted timed-friction holds",
+                subtitle: "Aborted \(model.unlockFrictionDelay.label) hold unlocks",
                 highlightSubtitle: false
             )
         }
@@ -110,7 +110,7 @@ struct StatisticsView: View {
                         Image(systemName: "chart.bar.xaxis")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(StillnessColor.primary)
-                        Text(timeframe == .today ? "Today's Focus Hours" : "Daily Focus Hours")
+                        Text("Daily Focus Hours")
                             .font(StillnessFont.titleMd)
                             .foregroundStyle(StillnessColor.onSurface)
                             .lineLimit(1)
@@ -248,7 +248,7 @@ struct StatisticsView: View {
                                     .lineLimit(1)
                                     .truncationMode(.tail)
                             }
-                            .frame(minWidth: 190, maxWidth: 230, alignment: .leading)
+                            .frame(minWidth: 160, maxWidth: 220, alignment: .leading)
 
                             StillnessProgressBar(
                                 progress: item.relativeShare,
@@ -257,10 +257,12 @@ struct StatisticsView: View {
                             )
                             .frame(maxWidth: .infinity)
 
-                            Text("\(item.attempts) block\(item.attempts == 1 ? "" : "s") · \(item.percentOfTotal)%")
+                            Text("\(item.attempts) block\(item.attempts == 1 ? "" : "s") · \(FocusStatistics.formatFocusDuration(item.savedSeconds)) saved")
                                 .font(StillnessFont.monoMd)
                                 .foregroundStyle(StillnessColor.onSurfaceVariant)
-                                .frame(minWidth: 144, alignment: .trailing)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .frame(minWidth: 185, alignment: .trailing)
                         }
                         .padding(.vertical, 12)
 
