@@ -16,6 +16,7 @@ struct DailyBreak: Codable, Equatable {
 struct DailyLimitSite: Codable, Equatable, Identifiable {
     let domain: String
     var allowanceMinutes: Int
+    var isEnabled: Bool
     private(set) var usedSeconds: TimeInterval
     private(set) var activeBreak: DailyBreak?
     private(set) var breakCount: Int
@@ -35,9 +36,13 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
         Int(remainingSeconds / 60)
     }
 
+    var isReached: Bool {
+        isEnabled && activeBreak == nil && remainingMinutes == 0
+    }
+
     // The last option always uses all the break time left.
     var breakLengthOptions: [Int] {
-        guard remainingMinutes > 0 else { return [] }
+        guard isEnabled, remainingMinutes > 0 else { return [] }
         return [1, 5, 10, 15, 30].filter { $0 < remainingMinutes } + [remainingMinutes]
     }
 
@@ -49,21 +54,23 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
         Int((usedSeconds / 60).rounded(.up))
     }
 
-    init(domain: String, allowanceMinutes: Int) {
+    init(domain: String, allowanceMinutes: Int, isEnabled: Bool = true) {
         self.domain = domain
         self.allowanceMinutes = DailyLimits.clampedAllowance(allowanceMinutes)
+        self.isEnabled = isEnabled
         usedSeconds = 0
         activeBreak = nil
         breakCount = 0
     }
 
-    // Daily limits saved before breaks existed have no break fields.
+    // Daily limits saved before breaks or per-site toggles existed have no break or isEnabled fields.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         domain = try container.decode(String.self, forKey: .domain)
         allowanceMinutes = DailyLimits.clampedAllowance(
             try container.decode(Int.self, forKey: .allowanceMinutes)
         )
+        isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         let decodedUsedSeconds = try container.decode(TimeInterval.self, forKey: .usedSeconds)
         let maxUsedSeconds = TimeInterval(allowanceMinutes * 60)
         usedSeconds = decodedUsedSeconds.isFinite ? min(max(0, decodedUsedSeconds), maxUsedSeconds) : 0
@@ -77,7 +84,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
 
     mutating func startBreak(minutes: Int, at date: Date) -> Bool {
         let length = TimeInterval(minutes) * 60
-        guard activeBreak == nil, minutes > 0, length <= remainingSeconds else {
+        guard isEnabled, activeBreak == nil, minutes > 0, length <= remainingSeconds else {
             return false
         }
 
@@ -114,7 +121,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
 }
 
 struct DailyLimits: Codable, Equatable {
-    static let allowanceRange = 1 ... 1_440
+    static let allowanceRange = 0 ... 1_440
 
     private(set) var isActive: Bool
     private(set) var periodStart: Date
@@ -169,6 +176,17 @@ struct DailyLimits: Codable, Equatable {
         }
 
         sites[index].allowanceMinutes = Self.clampedAllowance(minutes)
+        return true
+    }
+
+    @discardableResult
+    mutating func setSiteEnabled(_ enabled: Bool, for domain: String) -> Bool {
+        guard !isActive else { return false }
+        guard let index = sites.firstIndex(where: { $0.domain == domain }) else {
+            return false
+        }
+
+        sites[index].isEnabled = enabled
         return true
     }
 
@@ -247,6 +265,23 @@ struct DailyLimits: Codable, Equatable {
         sites.first { $0.domain == domain }
     }
 
+    var enabledSites: [DailyLimitSite] {
+        sites.filter(\.isEnabled)
+    }
+
+    var reachedSitesCount: Int {
+        guard isActive else { return 0 }
+        return enabledSites.filter(\.isReached).count
+    }
+
+    var totalUsedMinutes: Int {
+        enabledSites.reduce(0) { $0 + min($1.usedMinutes, $1.allowanceMinutes) }
+    }
+
+    var totalAllowanceMinutes: Int {
+        enabledSites.reduce(0) { $0 + $1.allowanceMinutes }
+    }
+
     var sitesOnBreak: [DailyLimitSite] {
         sites.filter { $0.activeBreak != nil }
     }
@@ -255,7 +290,9 @@ struct DailyLimits: Codable, Equatable {
     func blockingSite(for hostname: String) -> DailyLimitSite? {
         guard isActive else { return nil }
         return sites.first {
-            DomainMatcher.isBlocked(hostname: hostname, by: [$0.domain]) && $0.activeBreak == nil
+            $0.isEnabled
+                && DomainMatcher.isBlocked(hostname: hostname, by: [$0.domain])
+                && $0.activeBreak == nil
         }
     }
 

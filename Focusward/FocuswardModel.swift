@@ -145,7 +145,7 @@ final class FocuswardModel {
     }
 
     var canActivateDailyLimits: Bool {
-        !dailyLimits.sites.isEmpty
+        !dailyLimits.enabledSites.isEmpty
     }
 
     // While a session runs, the session message has priority over the Daily Limits message.
@@ -288,6 +288,18 @@ final class FocuswardModel {
         persistDailyLimits()
     }
 
+    func stepDailyAllowance(for domain: String, deltaMinutes: Int) {
+        guard let site = dailyLimits.site(for: domain) else { return }
+        updateDailyAllowance(for: domain, minutes: site.allowanceMinutes + deltaMinutes)
+    }
+
+    func setDailySiteEnabled(_ enabled: Bool, for domain: String) {
+        refreshDailyLimits()
+        guard dailyLimits.setSiteEnabled(enabled, for: domain) else { return }
+        dailyLimitsMessage = enabled ? "Enabled \(domain)" : "Paused \(domain)"
+        persistDailyLimits()
+    }
+
     func removeDailyLimit(for domain: String) {
         guard dailyLimits.removeSite(domain: domain) else { return }
         dailyLimitsMessage = "Removed \(domain)"
@@ -309,6 +321,7 @@ final class FocuswardModel {
         guard
             dailyLimits.isActive,
             let site = dailyLimits.site(for: domain),
+            site.isEnabled,
             site.activeBreak == nil,
             site.remainingMinutes > 0
         else {

@@ -275,6 +275,36 @@ final class DailyLimitsTests: XCTestCase {
         XCTAssertEqual(reddit.allowanceMinutes, DailyLimits.allowanceRange.lowerBound)
         XCTAssertEqual(reddit.usedSeconds, 0)
         XCTAssertEqual(reddit.remainingMinutes, DailyLimits.allowanceRange.lowerBound)
+        XCTAssertTrue(reddit.isEnabled)
+    }
+
+    func testAllowsZeroMinuteAllowanceAndBlocksImmediately() throws {
+        let start = try date(2026, 8, 27, 10, 0)
+        var limits = try limits(sites: ["youtube.com": 0], at: start)
+
+        let site = try XCTUnwrap(limits.site(for: "youtube.com"))
+        XCTAssertEqual(site.allowanceMinutes, 0)
+        XCTAssertEqual(site.remainingMinutes, 0)
+        XCTAssertTrue(site.isReached)
+        XCTAssertEqual(site.breakLengthOptions, [])
+        XCTAssertEqual(limits.reachedSitesCount, 1)
+        XCTAssertNotNil(limits.blockingSite(for: "youtube.com"))
+        XCTAssertFalse(limits.startBreak(for: "youtube.com", minutes: 1, at: start, calendar: calendar))
+    }
+
+    func testPerSiteTogglePausesBlockingAndLocksWhileActive() throws {
+        let start = try date(2026, 8, 27, 10, 0)
+        var limits = try limits(sites: ["youtube.com": 30, "reddit.com": 20], at: start, active: false)
+
+        XCTAssertTrue(limits.setSiteEnabled(false, for: "reddit.com"))
+        XCTAssertEqual(limits.enabledSites.map(\.domain), ["youtube.com"])
+        XCTAssertEqual(limits.totalAllowanceMinutes, 30)
+
+        limits.setActive(true, at: start, calendar: calendar)
+        XCTAssertNotNil(limits.blockingSite(for: "youtube.com"))
+        XCTAssertNil(limits.blockingSite(for: "reddit.com"))
+        XCTAssertFalse(limits.setSiteEnabled(true, for: "reddit.com"))
+        XCTAssertFalse(limits.startBreak(for: "reddit.com", minutes: 5, at: start, calendar: calendar))
     }
 
     private func limits(
