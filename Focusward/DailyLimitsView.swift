@@ -124,7 +124,7 @@ struct DailyLimitsView: View {
 
             HStack(spacing: 10) {
                 StillnessStatusPill(
-                    text: "Resets at 12:00 AM",
+                    text: "Resets at \(shortTimeText(for: Calendar.current.startOfDay(for: Date())))",
                     icon: "arrow.counterclockwise",
                     style: .secondary
                 )
@@ -729,6 +729,8 @@ private struct BreakRequestSheet: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .disabled(selectedBreakMinutes == 0 || model.isBlockedBySession(domain))
+                .opacity(selectedBreakMinutes == 0 || model.isBlockedBySession(domain) ? 0.4 : 1)
             }
         }
     }

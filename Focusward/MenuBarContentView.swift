@@ -39,11 +39,14 @@ struct MenuBarContentView: View {
     }
 
     private var compactStartLabel: String {
-        let total = model.selectedDurationMinutes
-        if total >= 60 && total % 60 == 0 {
-            return "Start \(total / 60)h"
+        let comps = FocusDuration.components(totalMinutes: model.selectedDurationMinutes)
+        if comps.hours > 0 && comps.minutes > 0 {
+            return "Start \(comps.hours)h \(comps.minutes)m"
         }
-        return "Start \(total)m"
+        if comps.hours > 0 {
+            return "Start \(comps.hours)h"
+        }
+        return "Start \(comps.minutes)m"
     }
 
     var body: some View {
@@ -289,6 +292,7 @@ struct MenuBarContentView: View {
             ) {
                 NSApp.terminate(nil)
             }
+            .keyboardShortcut("q", modifiers: .command)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)

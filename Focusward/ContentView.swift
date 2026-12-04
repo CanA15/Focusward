@@ -199,12 +199,12 @@ private struct ProtectionStatusCard: View {
 
                         HStack(spacing: 5) {
                             Circle()
-                                .fill(StillnessColor.liveDot)
+                                .fill(model.isProtectionActive ? StillnessColor.liveDot : StillnessColor.outline)
                                 .frame(width: 7, height: 7)
                                 .accessibilityHidden(true)
                             Text(statusWord)
                                 .font(StillnessFont.labelSm)
-                                .foregroundStyle(StillnessColor.secondary)
+                                .foregroundStyle(model.isProtectionActive ? StillnessColor.secondary : StillnessColor.onSurfaceVariant)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
@@ -235,7 +235,8 @@ private struct ProtectionStatusCard: View {
         case .dailyLimits:
             return model.dailyLimits.sites.isEmpty ? "No daily limits set" : "All daily limits paused"
         case .statistics:
-            return "\(countText(model.domains.count, singular: "website")) tracked"
+            let tracked = Set(model.domains).union(model.dailyLimits.enabledSites.map(\.domain)).count
+            return "\(countText(tracked, singular: "website")) tracked"
         case .blockSession:
             return "\(countText(model.domains.count, singular: "website")) selected"
         }

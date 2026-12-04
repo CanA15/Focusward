@@ -328,7 +328,8 @@ struct FocusSessionView: View {
 
     private func activeElapsedSeconds(at date: Date) -> Int {
         guard let start = model.sessionStart else { return 0 }
-        return max(0, Int(date.timeIntervalSince(start)))
+        let clampedDate = model.sessionEnd.map { min(date, $0) } ?? date
+        return max(0, Int(clampedDate.timeIntervalSince(start)))
     }
 
     private func formatElapsed(seconds: Int) -> String {
@@ -342,13 +343,7 @@ struct FocusSessionView: View {
     }
 
     private func sessionClockText(seconds: Int) -> String {
-        let hours = seconds / 3_600
-        let minutes = (seconds % 3_600) / 60
-        let remainder = seconds % 60
-        if hours > 0 {
-            return String(format: "%02d:%02d:%02d", hours, minutes, remainder)
-        }
-        return String(format: "%02d:%02d", minutes, remainder)
+        countdownText(seconds: seconds)
     }
 
     // MARK: - Editable Websites Section (Idle)

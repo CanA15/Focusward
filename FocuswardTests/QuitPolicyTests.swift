@@ -22,8 +22,8 @@ final class QuitPolicyTests: XCTestCase {
         XCTAssertEqual(
             QuitPolicy.decision(quitReason: nil, isSessionActive: true, isDailyLimitsActive: true),
             .refuse(
-                title: "A focus session is active",
-                message: "To quit Focusward, end the session early in the Focus Session section first."
+                title: "A block session is active",
+                message: "To quit Focusward, unlock the active session in the Block Session section first."
             )
         )
     }
