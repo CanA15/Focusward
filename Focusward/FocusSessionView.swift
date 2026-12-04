@@ -525,7 +525,7 @@ private struct EditableSessionSiteRow: View {
     private var toggleBinding: Binding<Bool> {
         Binding(
             get: { site.isBlocked },
-            set: onToggle
+            set: { onToggle($0) }
         )
     }
 
