@@ -146,36 +146,19 @@ struct MenuBarContentView: View {
                         compact: true,
                         onAbort: { model.recordFrictionSave() },
                         onComplete: {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                model.endSessionEarly()
-                            }
+                            model.endSessionEarly()
                         }
                     )
                     .fixedSize(horizontal: true, vertical: false)
                 } else {
-                    Button {
-                        withAnimation(.easeOut(duration: 0.15)) {
-                            model.startSession()
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 11, weight: .semibold))
-                            Text(compactStartLabel)
-                                .font(StillnessFont.labelMd.monospacedDigit())
-                        }
-                        .foregroundStyle(StillnessColor.onPrimary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
-                                .fill(StillnessColor.primary)
-                        )
+                    StillnessPrimaryButton(
+                        title: compactStartLabel,
+                        icon: "play.fill",
+                        compact: true,
+                        isEnabled: model.canStartSession
+                    ) {
+                        model.startSession()
                     }
-                    .buttonStyle(.plain)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(!model.canStartSession)
-                    .opacity(model.canStartSession ? 1 : 0.4)
                 }
             }
 

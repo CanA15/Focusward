@@ -615,10 +615,13 @@ struct StillnessHoldButton: View {
         progress = 0
         secondsLeft = fresh.totalSeconds
 
+        let verifyPhysicalLeftButton = (NSEvent.pressedMouseButtons & 1) != 0
+
         holdTask = Task { @MainActor in
             while !Task.isCancelled {
-                // Verify the physical left mouse button is still down so a swallowed mouseUp can never complete hands-free.
-                if (NSEvent.pressedMouseButtons & 1) == 0 {
+                // Verify the physical left mouse button is still down when reported at press start,
+                // so a swallowed mouseUp can never complete hands-free.
+                if verifyPhysicalLeftButton && (NSEvent.pressedMouseButtons & 1) == 0 {
                     cancelHold()
                     return
                 }

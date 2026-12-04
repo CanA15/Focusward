@@ -388,7 +388,7 @@ private struct DailyLimitRow: View {
                     .truncationMode(.tail)
                     .textSelection(.enabled)
             }
-            .frame(minWidth: 190, maxWidth: 230, alignment: .leading)
+            .frame(minWidth: 150, maxWidth: 210, alignment: .leading)
 
             // Middle: Usage readout + progress bar
             VStack(alignment: .leading, spacing: 6) {
@@ -491,6 +491,7 @@ private struct DailyLimitRow: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(StillnessColor.primary, in: Capsule())
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
         } else if model.canStartDailyBreak(for: site.domain) {
@@ -501,6 +502,7 @@ private struct DailyLimitRow: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(StillnessColor.secondaryContainer, in: Capsule())
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -716,22 +718,12 @@ private struct BreakRequestSheet: View {
 
                 Spacer()
 
-                Button {
+                StillnessPrimaryButton(
+                    title: "Continue",
+                    isEnabled: selectedBreakMinutes > 0 && !model.isBlockedBySession(domain)
+                ) {
                     step = .hold
-                } label: {
-                    Text("Continue")
-                        .font(StillnessFont.labelLg)
-                        .foregroundStyle(StillnessColor.onPrimary)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
-                                .fill(StillnessColor.primary)
-                        )
                 }
-                .buttonStyle(.plain)
-                .disabled(selectedBreakMinutes == 0 || model.isBlockedBySession(domain))
-                .opacity(selectedBreakMinutes == 0 || model.isBlockedBySession(domain) ? 0.4 : 1)
             }
         }
     }
