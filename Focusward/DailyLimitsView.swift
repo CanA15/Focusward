@@ -168,25 +168,29 @@ struct DailyLimitsView: View {
 
     private var summaryCard: some View {
         StillnessCard(cornerRadius: StillnessRadius.md, padding: 24) {
-            HStack(alignment: .center, spacing: 24) {
+            HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Today's Limited Site Usage")
                         .font(StillnessFont.labelMd)
                         .foregroundStyle(StillnessColor.onSurfaceVariant)
 
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(formatMinutes(model.dailyLimits.totalUsedMinutes))
                             .font(StillnessFont.monoLg)
                             .tracking(-0.75)
                             .foregroundStyle(StillnessColor.onSurface)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         Text("of \(formatMinutes(model.dailyLimits.totalAllowanceMinutes)) total allowance")
                             .font(StillnessFont.bodyMd.monospacedDigit())
                             .foregroundStyle(StillnessColor.onSurfaceVariant)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
 
-                Spacer(minLength: 12)
+                Spacer(minLength: 8)
 
                 VStack(alignment: .trailing, spacing: 6) {
                     if model.dailyLimits.isActive && model.dailyLimits.reachedSitesCount > 0 {

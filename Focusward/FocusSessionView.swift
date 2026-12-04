@@ -158,7 +158,7 @@ struct FocusSessionView: View {
                     .foregroundStyle(StillnessColor.onSurfaceVariant)
                     .multilineTextAlignment(.trailing)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 220, alignment: .trailing)
+                    .frame(maxWidth: 255, alignment: .trailing)
                 }
                 .layoutPriority(1)
             }
