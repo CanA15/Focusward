@@ -47,6 +47,7 @@ final class FocuswardModel {
     private let monitorsBrowsersAutomatically: Bool
     private let now: () -> Date
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionExpiryTask: Task<Void, Never>?
 
     // Tests turn off the automatic monitor and pass controlled dates.
     init(
@@ -375,6 +376,12 @@ final class FocuswardModel {
         finishSession(message: "Session ended early", completed: false, at: now())
     }
 
+    func completeSessionIfExpired(at date: Date? = nil) {
+        let checkDate = date ?? now()
+        guard let end = sessionEnd, end <= checkDate else { return }
+        finishSession(message: "Session complete", completed: true, at: end)
+    }
+
     func recordFrictionSave() {
         statistics.recordFrictionSave(at: now())
         persistStatistics()
@@ -401,6 +408,7 @@ final class FocuswardModel {
     }
 
     private func updateMonitor() {
+        updateSessionExpiryTimer()
         let needsMonitor = sessionEnd != nil || dailyLimits.isActive
         guard needsMonitor else {
             monitorTask?.cancel()
@@ -418,10 +426,28 @@ final class FocuswardModel {
         }
     }
 
-    func monitorBrowsers(at date: Date) async {
-        if let end = sessionEnd, end <= date {
-            finishSession(message: "Session complete", completed: true, at: end)
+    private func updateSessionExpiryTimer() {
+        sessionExpiryTask?.cancel()
+        sessionExpiryTask = nil
+        guard monitorsBrowsersAutomatically, let end = sessionEnd else { return }
+
+        sessionExpiryTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let current = self.now()
+                let remaining = end.timeIntervalSince(current)
+                if remaining <= 0 {
+                    self.completeSessionIfExpired(at: current)
+                    return
+                }
+                let sleepInterval = min(remaining, 1.0)
+                try? await Task.sleep(for: .seconds(sleepInterval))
+            }
         }
+    }
+
+    func monitorBrowsers(at date: Date) async {
+        completeSessionIfExpired(at: date)
         guard sessionEnd != nil || dailyLimits.isActive else { return }
         refreshDailyLimits(at: date)
 

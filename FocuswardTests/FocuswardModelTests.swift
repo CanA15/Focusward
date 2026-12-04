@@ -405,6 +405,36 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(model.sessionEnd, firstEnd)
     }
 
+    func testCompleteSessionIfExpiredFinishesSessionIndependentlyOfBrowserScan() throws {
+        var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
+        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { currentTime })
+
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+        XCTAssertTrue(model.isSessionActive)
+
+        // Before expiry, session remains active.
+        currentTime = currentTime.addingTimeInterval(24 * 60)
+        model.completeSessionIfExpired(at: currentTime)
+        XCTAssertTrue(model.isSessionActive)
+
+        // At expiry, session finishes cleanly and records completed focus time without needing monitorBrowsers.
+        currentTime = currentTime.addingTimeInterval(60)
+        model.completeSessionIfExpired(at: currentTime)
+        XCTAssertFalse(model.isSessionActive)
+        XCTAssertNil(model.sessionEnd)
+        XCTAssertEqual(model.automationMessage, "Session complete")
+
+        let summary = model.statisticsSummary(for: .today, at: currentTime)
+        XCTAssertEqual(summary.completedSessions, 1)
+        XCTAssertEqual(summary.totalFocusSeconds, 25 * 60, accuracy: 0.1)
+
+        // Calling again is a no-op and does not double-count statistics.
+        model.completeSessionIfExpired(at: currentTime.addingTimeInterval(10))
+        XCTAssertEqual(model.statisticsSummary(for: .today, at: currentTime).completedSessions, 1)
+    }
+
     func testRecordsBlockedAttemptsFocusTimeAndFrictionSavesIntoStatistics() async throws {
         var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
         let browsers = FakeBrowsers(urls: ["https://m.youtube.com/watch?v=123"])
