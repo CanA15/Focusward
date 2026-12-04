@@ -142,6 +142,31 @@ final class FocusStatisticsTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: "unreadableFocusStatistics"), unreadable)
     }
 
+    func testRejectsImpossibleCalendarDatesCapsDecodedRecordsAndHandlesNonFiniteFormatting() throws {
+        var manyRecords: [String: DailyStatisticsRecord] = [:]
+        let start = try date(2026, 1, 1, 10, 0)
+        for offset in 0 ..< 120 {
+            let day = try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: start))
+            manyRecords[FocusStatistics.dayKey(for: day, calendar: calendar)] = DailyStatisticsRecord(frictionSaves: 1)
+        }
+        manyRecords["2026-02-31"] = DailyStatisticsRecord(frictionSaves: 5)
+        manyRecords["2099-12-31"] = DailyStatisticsRecord(frictionSaves: 5)
+
+        var stats = FocusStatistics(dailyRecords: manyRecords)
+        XCTAssertNil(stats.dailyRecords["2026-02-31"])
+        XCTAssertEqual(stats.dailyRecords.count, FocusStatistics.maxRetainedDays)
+
+        let today = try date(2026, 4, 30, 12, 0)
+        stats.recordFrictionSave(at: today, calendar: calendar)
+        XCTAssertNil(stats.dailyRecords["2099-12-31"])
+        XCTAssertLessThanOrEqual(stats.dailyRecords.count, FocusStatistics.maxRetainedDays)
+
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(.nan), "0m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(.infinity), "0m")
+        XCTAssertEqual(FocusStatistics.formatBarHours(.nan), "0h")
+        XCTAssertEqual(FocusStatistics.formatBarHours(.infinity), "0h")
+    }
+
     private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
         try XCTUnwrap(
             calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))

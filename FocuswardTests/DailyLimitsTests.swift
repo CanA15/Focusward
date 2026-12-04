@@ -307,6 +307,33 @@ final class DailyLimitsTests: XCTestCase {
         XCTAssertFalse(limits.startBreak(for: "reddit.com", minutes: 5, at: start, calendar: calendar))
     }
 
+    func testNormalizesAndDeduplicatesDecodedDailyLimitSites() throws {
+        let start = try date(2026, 8, 27, 10, 0)
+        let saved = CorruptDailyLimits(
+            isActive: false,
+            periodStart: calendar.startOfDay(for: start),
+            sites: [
+                CorruptDailyLimitSite(
+                    domain: "https://www.YouTube.com/watch?v=secret",
+                    allowanceMinutes: 30,
+                    usedSeconds: 0,
+                    activeBreak: nil,
+                    breakCount: 0
+                ),
+                CorruptDailyLimitSite(
+                    domain: "m.youtube.com",
+                    allowanceMinutes: 15,
+                    usedSeconds: 0,
+                    activeBreak: nil,
+                    breakCount: 0
+                ),
+            ]
+        )
+        let data = try PropertyListEncoder().encode(saved)
+        let decoded = try PropertyListDecoder().decode(DailyLimits.self, from: data)
+        XCTAssertEqual(decoded.sites.map(\.domain), ["youtube.com"])
+    }
+
     private func limits(
         sites: [String: Int],
         at date: Date,

@@ -17,6 +17,8 @@ final class SessionStore {
         static let unreadableFocusStatistics = "unreadableFocusStatistics"
     }
 
+    private static let maxStoredSites = 500
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -36,6 +38,9 @@ final class SessionStore {
                     var uniqueByDomain: [String: Bool] = [:]
                     for site in decoded {
                         guard let normalized = DomainMatcher.normalizeRule(site.domain) else { continue }
+                        if uniqueByDomain[normalized] == nil && uniqueByDomain.count >= Self.maxStoredSites {
+                            continue
+                        }
                         uniqueByDomain[normalized] = (uniqueByDomain[normalized] ?? false) || site.isBlocked
                     }
                     return uniqueByDomain
@@ -48,15 +53,20 @@ final class SessionStore {
             }
             return domains
                 .compactMap { DomainMatcher.normalizeRule($0) }
-                .reduce(into: Set<String>()) { $0.insert($1) }
+                .reduce(into: Set<String>()) { set, domain in
+                    if set.count < Self.maxStoredSites {
+                        set.insert(domain)
+                    }
+                }
                 .sorted()
                 .map { SessionSite(domain: $0, isBlocked: true) }
         }
         set {
-            if let data = try? PropertyListEncoder().encode(newValue) {
+            let bounded = Array(newValue.prefix(Self.maxStoredSites))
+            if let data = try? PropertyListEncoder().encode(bounded) {
                 defaults.set(data, forKey: Key.sessionSites)
             }
-            domains = newValue.filter(\.isBlocked).map(\.domain)
+            domains = bounded.filter(\.isBlocked).map(\.domain)
         }
     }
 
@@ -83,7 +93,8 @@ final class SessionStore {
     var preferredDurationMinutes: Int {
         get {
             let stored = defaults.integer(forKey: Key.preferredDurationMinutes)
-            return stored > 0 ? stored : FocusDuration.defaultMinutes
+            guard stored > 0 else { return FocusDuration.defaultMinutes }
+            return min(stored, FocusDuration.maximumMinutes)
         }
         set {
             defaults.set(

@@ -66,7 +66,15 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
     // Daily limits saved before breaks or per-site toggles existed have no break or isEnabled fields.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        domain = try container.decode(String.self, forKey: .domain)
+        let rawDomain = try container.decode(String.self, forKey: .domain)
+        guard let normalized = DomainMatcher.normalizeRule(rawDomain) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .domain,
+                in: container,
+                debugDescription: "Invalid domain in DailyLimitSite"
+            )
+        }
+        domain = normalized
         allowanceMinutes = DailyLimits.clampedAllowance(
             try container.decode(Int.self, forKey: .allowanceMinutes)
         )
@@ -122,6 +130,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
 
 struct DailyLimits: Codable, Equatable {
     static let allowanceRange = 0 ... 1_440
+    static let maxStoredSites = 500
 
     private(set) var isActive: Bool
     private(set) var periodStart: Date
@@ -131,6 +140,22 @@ struct DailyLimits: Codable, Equatable {
         isActive = false
         periodStart = calendar.startOfDay(for: now)
         sites = []
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isActive = try container.decode(Bool.self, forKey: .isActive)
+        periodStart = try container.decode(Date.self, forKey: .periodStart)
+        let decodedSites = try container.decode([DailyLimitSite].self, forKey: .sites)
+        var sanitized: [DailyLimitSite] = []
+        for site in decodedSites {
+            guard sanitized.count < Self.maxStoredSites else { break }
+            if !sanitized.contains(where: { DomainMatcher.rulesOverlap($0.domain, site.domain) }) {
+                sanitized.append(site)
+            }
+        }
+        sanitized.sort { $0.domain < $1.domain }
+        sites = sanitized
     }
 
     mutating func setActive(

@@ -186,8 +186,11 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         // Cap any single recorded session to FocusDuration.maximumMinutes for defense-in-depth.
         let cappedEnd = min(end, start.addingTimeInterval(TimeInterval(FocusDuration.maximumMinutes * 60)))
         var cursor = start
+        var iterations = 0
+        let maxIterations = FocusDuration.maximumHours + 4
 
-        while cursor < cappedEnd {
+        while cursor < cappedEnd && iterations < maxIterations {
+            iterations += 1
             let dayKey = Self.dayKey(for: cursor, calendar: calendar)
             let hour = calendar.component(.hour, from: cursor)
             let nextHour = calendar.dateInterval(of: .hour, for: cursor)?.end
@@ -330,7 +333,9 @@ struct FocusStatistics: Codable, Equatable, Sendable {
     }
 
     static func formatFocusDuration(_ seconds: TimeInterval) -> String {
-        let totalMinutes = max(0, Int((seconds / 60).rounded(.down)))
+        guard seconds.isFinite, seconds > 0 else { return "0m" }
+        let capped = min(seconds, TimeInterval(maxRetainedDays) * DailyStatisticsRecord.maxDailyFocusSeconds)
+        let totalMinutes = max(0, Int((capped / 60).rounded(.down)))
         let hours = totalMinutes / 60
         let minutes = totalMinutes % 60
         if hours > 0 {
@@ -340,21 +345,28 @@ struct FocusStatistics: Codable, Equatable, Sendable {
     }
 
     static func formatBarHours(_ hours: Double) -> String {
-        if hours <= 0 {
+        guard hours.isFinite, hours > 0 else {
             return "0h"
         }
         if hours < 0.1 {
             return "<0.1h"
         }
-        return String(format: "%.1fh", hours)
+        return String(format: "%.1fh", min(hours, 24))
     }
 
     private mutating func pruneOlderRecords(relativeTo date: Date, calendar: Calendar) {
-        guard let cutoff = calendar.date(byAdding: .day, value: -(Self.maxRetainedDays - 1), to: calendar.startOfDay(for: date)) else {
+        let todayStart = calendar.startOfDay(for: date)
+        guard
+            let cutoff = calendar.date(byAdding: .day, value: -(Self.maxRetainedDays - 1), to: todayStart),
+            let maxAllowed = calendar.date(byAdding: .day, value: 1, to: todayStart)
+        else {
             return
         }
         let cutoffKey = Self.dayKey(for: cutoff, calendar: calendar)
-        dailyRecords = dailyRecords.filter { $0.key >= cutoffKey }
+        let maxAllowedKey = Self.dayKey(for: maxAllowed, calendar: calendar)
+        dailyRecords = Self.boundRecordCount(
+            dailyRecords.filter { $0.key >= cutoffKey && $0.key <= maxAllowedKey }
+        )
     }
 
     private static func trailingDates(endingAt endDayStart: Date, count: Int, calendar: Calendar) -> [Date] {
@@ -446,8 +458,22 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         for (key, record) in raw where isValidDayKey(key) {
             clean[key] = record
         }
-        return clean
+        return boundRecordCount(clean)
     }
+
+    private static func boundRecordCount(_ records: [String: DailyStatisticsRecord]) -> [String: DailyStatisticsRecord] {
+        guard records.count > maxRetainedDays else { return records }
+        let mostRecentKeys = records.keys.sorted().suffix(maxRetainedDays)
+        return Dictionary(uniqueKeysWithValues: mostRecentKeys.compactMap { key in
+            records[key].map { (key, $0) }
+        })
+    }
+
+    private static let validationCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.gmt
+        return calendar
+    }()
 
     private static func isValidDayKey(_ key: String) -> Bool {
         let parts = key.split(separator: "-")
@@ -461,6 +487,9 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         else {
             return false
         }
-        return true
+        let components = DateComponents(year: year, month: month, day: day)
+        guard let date = validationCalendar.date(from: components) else { return false }
+        let verified = validationCalendar.dateComponents([.year, .month, .day], from: date)
+        return verified.year == year && verified.month == month && verified.day == day
     }
 }

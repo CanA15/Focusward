@@ -118,6 +118,19 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(SessionStore(defaults: defaults).unlockFrictionDelay, .defaultDelay)
     }
 
+    func testPreservesUnreadableSessionSitesAndClampsPreferredDurationOnRead() throws {
+        let defaults = try makeDefaults()
+        let unreadable = Data("corrupt-sites".utf8)
+        defaults.set(unreadable, forKey: "sessionSites")
+        defaults.set(["youtube.com"], forKey: "domains")
+        defaults.set(FocusDuration.maximumMinutes + 5_000, forKey: "preferredDurationMinutes")
+
+        let store = SessionStore(defaults: defaults)
+        XCTAssertEqual(store.sessionSites, [SessionSite(domain: "youtube.com", isBlocked: true)])
+        XCTAssertEqual(defaults.data(forKey: "unreadableSessionSites"), unreadable)
+        XCTAssertEqual(store.preferredDurationMinutes, FocusDuration.maximumMinutes)
+    }
+
     private func makeDefaults() throws -> UserDefaults {
         let suiteName = "FocuswardTests.\(UUID().uuidString)"
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
