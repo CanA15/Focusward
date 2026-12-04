@@ -2,266 +2,375 @@ import AppKit
 import SwiftUI
 
 struct MenuBarContentView: View {
-    private static let quickPresets = [25, 45, 60, 120]
-
     @Environment(FocuswardModel.self) private var model
     let showMainWindow: () -> Void
+    @State private var isConfirmingLimitsOff = false
 
     init(showMainWindow: @escaping () -> Void) {
         self.showMainWindow = showMainWindow
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center) {
-                HStack(spacing: 7) {
-                    BrandMarkImage(size: 16)
-                    Text("Focusward")
-                        .font(.system(size: 13, weight: .semibold))
-                        .tracking(-0.2)
-                        .foregroundStyle(FocuswardPalette.ink)
-                }
-                Spacer()
-                StatusPill(
-                    text: model.isProtectionActive ? "On" : "Off",
-                    isActive: model.isProtectionActive
-                )
-            }
-
-            if model.isProtectionActive {
-                activeSections
-            } else {
-                idleSections
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                HairlineRule()
-                    .padding(.bottom, 6)
-                MenuActionRow(title: "Open Focusward", action: showMainWindow)
-                MenuActionRow(title: "Quit Focusward", shortcut: "⌘Q") {
-                    NSApp.terminate(nil)
+    private var dailyLimitsToggleBinding: Binding<Bool> {
+        Binding(
+            get: { model.dailyLimits.isActive },
+            set: { active in
+                if active {
+                    isConfirmingLimitsOff = false
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        model.setDailyLimitsActive(true)
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        isConfirmingLimitsOff = true
+                    }
                 }
             }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 12)
-        .frame(width: 296)
-        .background(GlassCanvasBackground())
+        )
     }
 
-    @ViewBuilder
-    private var idleSections: some View {
-        SurfaceCard(cornerRadius: 12, horizontalPadding: 12, verticalPadding: 12) {
+    private var topDailySites: [DailyLimitSite] {
+        let sorted = model.dailyLimits.sites.sorted { lhs, rhs in
+            let lhsRank = sitePriorityRank(lhs)
+            let rhsRank = sitePriorityRank(rhs)
+            if lhsRank != rhsRank { return lhsRank < rhsRank }
+            return lhs.domain < rhs.domain
+        }
+        return Array(sorted.prefix(3))
+    }
+
+    private var compactStartLabel: String {
+        let total = model.selectedDurationMinutes
+        if total >= 60 && total % 60 == 0 {
+            return "Start \(total / 60)h"
+        }
+        return "Start \(total)m"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headerSection
+            StillnessDivider()
+            sessionSection
+            StillnessDivider()
+            dailyLimitsSection
+            StillnessDivider()
+            footerSection
+        }
+        .frame(width: 320)
+        .background(StillnessPopoverBackdrop())
+        .onChange(of: model.dailyLimits.isActive) { _, isActive in
+            if !isActive {
+                isConfirmingLimitsOff = false
+            }
+        }
+    }
+
+    // MARK: - Top App Header
+
+    private var headerSection: some View {
+        HStack(spacing: 8) {
+            StillnessBrandBadge(size: 24)
+            Text("Focusward")
+                .font(StillnessFont.titleSm)
+                .foregroundStyle(StillnessColor.onSurface)
+
+            Spacer()
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(model.isProtectionActive ? StillnessColor.liveDot : StillnessColor.outline)
+                    .frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+                Text(model.isProtectionActive ? "Active" : "Ready")
+                    .font(StillnessFont.labelSm)
+                    .lineLimit(1)
+            }
+            .foregroundStyle(
+                model.isProtectionActive
+                    ? StillnessColor.onSecondaryContainer
+                    : StillnessColor.onSurfaceVariant
+            )
+            .padding(.horizontal, 9)
+            .padding(.vertical, 3)
+            .background(
+                model.isProtectionActive
+                    ? StillnessColor.secondaryContainer
+                    : StillnessColor.surfaceContainer,
+                in: Capsule()
+            )
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(StillnessColor.popoverHeaderFill)
+    }
+
+    // MARK: - Block Session Section
+
+    private var sessionSection: some View {
+        TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
+            let remaining = model.isSessionActive
+                ? model.sessionSecondsLeft(at: context.date)
+                : model.selectedDurationMinutes * 60
+            let progress = model.isSessionActive
+                ? (model.sessionProgress(at: context.date) ?? 0)
+                : 0
+
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 3) {
-                    ForEach(Self.quickPresets, id: \.self) { minutes in
-                        let isSelected = model.durationOption == .preset(minutes)
+                HStack {
+                    Text("BLOCK SESSION")
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(StillnessColor.onSurfaceVariant)
+
+                    Spacer()
+
+                    Text("\(countText(model.domains.count, singular: "website")) \(model.isSessionActive ? "blocked" : "queued")")
+                        .font(StillnessFont.bodySm.monospacedDigit())
+                        .foregroundStyle(StillnessColor.onSurfaceVariant)
+                }
+
+                HStack(alignment: .center, spacing: 10) {
+                    Text(countdownText(seconds: remaining))
+                        .font(StillnessFont.monoHeadline)
+                        .foregroundStyle(StillnessColor.onSurface)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 6)
+
+                    if model.isSessionActive {
+                        StillnessHoldButton(
+                            idleTitle: "Hold \(model.unlockFrictionDelay.label)",
+                            holdingTitle: { "\($0)s…" },
+                            duration: model.unlockFrictionDelay.seconds,
+                            compact: true,
+                            onAbort: { model.recordFrictionSave() },
+                            onComplete: {
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    model.endSessionEarly()
+                                }
+                            }
+                        )
+                    } else {
                         Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                model.selectDuration(.preset(minutes))
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                model.startSession()
                             }
                         } label: {
-                            StableWeightText(
-                                text: FocusDuration.compactLabel(totalMinutes: minutes),
-                                size: 11.5,
-                                weight: isSelected ? .medium : .regular,
-                                monospacedDigit: true,
-                                alignment: .center
+                            HStack(spacing: 5) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text(compactStartLabel)
+                                    .font(StillnessFont.labelMd.monospacedDigit())
+                            }
+                            .foregroundStyle(StillnessColor.onPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
+                                    .fill(StillnessColor.primary)
                             )
-                            .lineLimit(1)
-                            .foregroundStyle(isSelected ? FocuswardPalette.ink : FocuswardPalette.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 5)
-                                .background {
-                                    if isSelected {
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(FocuswardPalette.segmentSelected)
-                                            .shadow(color: FocuswardPalette.segmentShadow, radius: 2, y: 1)
-                                    }
-                                }
-                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .disabled(!model.canStartSession)
+                        .opacity(model.canStartSession ? 1 : 0.4)
                     }
                 }
-                .padding(3)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(FocuswardPalette.segmentTrack)
-                )
 
-                Button {
-                    model.startSession()
-                } label: {
-                    HStack {
-                        Text(
-                            model.canStartSession
-                                ? "Start \(FocusDuration.compactLabel(totalMinutes: model.selectedDurationMinutes)) session"
-                                : "Add websites to start"
-                        )
-                        if model.canStartSession {
-                            Spacer()
-                            Text("→")
-                        }
-                    }
-                    .font(.system(size: 12.5, weight: model.canStartSession ? .medium : .regular).monospacedDigit())
-                    .lineLimit(1)
-                    .foregroundStyle(model.canStartSession ? FocuswardPalette.buttonForeground : FocuswardPalette.muted)
-                    .frame(maxWidth: .infinity, alignment: model.canStartSession ? .leading : .center)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8.5)
-                    .background(
-                        Capsule()
-                            .fill(model.canStartSession ? FocuswardPalette.buttonBackground : FocuswardPalette.pillBackground)
-                    )
-                    .shadow(color: model.canStartSession ? FocuswardPalette.buttonShadow : .clear, radius: 8, y: 3)
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.canStartSession)
+                StillnessProgressBar(progress: progress, fill: StillnessColor.accent, height: 6)
+                    .opacity(model.isSessionActive ? 1 : 0.4)
             }
-        }
-
-        SurfaceCard(cornerRadius: 12, horizontalPadding: 12, verticalPadding: 10) {
-            HStack {
-                Text("Daily Limits")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(FocuswardPalette.ink)
-                Spacer()
-                if model.canActivateDailyLimits {
-                    Button {
-                        model.setDailyLimitsActive(true)
-                    } label: {
-                        Text("Turn on →")
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(FocuswardPalette.ink)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 3.5)
-                            .background(FocuswardPalette.pillBackground, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    Text("No websites")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(FocuswardPalette.faint)
-                }
-            }
-            .frame(minHeight: 22)
+            .padding(14)
         }
     }
 
-    @ViewBuilder
-    private var activeSections: some View {
-        if model.isSessionActive {
-            SurfaceCard(cornerRadius: 12, horizontalPadding: 13, verticalPadding: 12) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Focus Session")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Spacer()
-                        if let end = model.sessionEnd {
-                            Text(endText(for: end))
-                                .font(.system(size: 11.5).monospacedDigit())
-                        }
-                    }
-                    .foregroundStyle(FocuswardPalette.muted)
+    // MARK: - Daily Limits Quick Toggle + Top Sites
 
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        VStack(alignment: .leading, spacing: 10) {
-                            ZStack(alignment: .leading) {
-                                Text("00:00")
-                                    .font(.system(size: 34, weight: .light).monospacedDigit())
-                                    .tracking(-1.2)
-                                    .hidden()
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
+    private var dailyLimitsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Daily Limits")
+                        .font(StillnessFont.labelMd)
+                        .foregroundStyle(StillnessColor.onSurface)
 
-                                Text(countdownText(seconds: model.sessionSecondsLeft(at: context.date)))
-                                    .font(.system(size: 34, weight: .light).monospacedDigit())
-                                    .tracking(-1.2)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                                    .foregroundStyle(FocuswardPalette.ink)
-                            }
-                            .padding(.top, 5)
-
-                            HairlineProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
-                        }
-                    }
+                    Text(dailyLimitsSubtitle)
+                        .font(StillnessFont.bodySm.monospacedDigit())
+                        .foregroundStyle(StillnessColor.onSurfaceVariant)
                 }
+
+                Spacer()
+
+                Toggle("Toggle daily limits", isOn: dailyLimitsToggleBinding)
+                    .labelsHidden()
+                    .toggleStyle(StillnessToggleStyle())
+                    .disabled(!model.canActivateDailyLimits && !model.dailyLimits.isActive)
             }
-        }
 
-        if model.dailyLimits.isActive {
-            SurfaceCard(cornerRadius: 12, horizontalPadding: 13, verticalPadding: 12) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("Daily Limits")
-                            .font(.system(size: 11.5, weight: .medium))
-                        Spacer()
-                        Text(countText(model.dailyLimits.sites.count, singular: "website"))
-                            .font(.system(size: 11.5).monospacedDigit())
-                    }
-                    .foregroundStyle(FocuswardPalette.muted)
-
-                    ForEach(model.dailyLimits.sitesOnBreak) { site in
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            HStack(alignment: .center, spacing: 8) {
-                                Text(site.domain)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(FocuswardPalette.ink)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text(countdownText(seconds: site.activeBreak?.secondsLeft(at: context.date) ?? 0))
-                                    .font(.system(size: 11.5, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(FocuswardPalette.activeDot)
-                                Button {
-                                    model.endDailyBreak(for: site.domain)
-                                } label: {
-                                    Text("End")
-                                        .font(.system(size: 11, weight: .medium))
-                                        .foregroundStyle(FocuswardPalette.ink)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background(FocuswardPalette.pillBackground, in: Capsule())
-                                }
-                                .buttonStyle(.plain)
+            if isConfirmingLimitsOff && model.dailyLimits.isActive {
+                HStack(spacing: 8) {
+                    StillnessHoldButton(
+                        idleTitle: "Hold \(model.unlockFrictionDelay.label) to Pause",
+                        holdingTitle: { "Holding… \($0)s" },
+                        duration: model.unlockFrictionDelay.seconds,
+                        compact: true,
+                        onAbort: { model.recordFrictionSave() },
+                        onComplete: {
+                            isConfirmingLimitsOff = false
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                model.setDailyLimitsActive(false)
                             }
                         }
+                    )
+
+                    Spacer(minLength: 4)
+
+                    Button("Cancel") {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            isConfirmingLimitsOff = false
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(StillnessFont.labelSm)
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                }
+                .padding(.top, 2)
+            }
+
+            if !topDailySites.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(topDailySites) { site in
+                        PopoverSiteRow(
+                            site: site,
+                            masterActive: model.dailyLimits.isActive
+                        )
                     }
                 }
+                .opacity(model.dailyLimits.isActive ? 1 : 0.55)
             }
         }
+        .padding(14)
+    }
+
+    private var dailyLimitsSubtitle: String {
+        if model.dailyLimits.sites.isEmpty {
+            return "No websites configured"
+        }
+        if !model.dailyLimits.isActive {
+            return "Limits paused"
+        }
+        return "\(model.dailyLimits.enabledSites.count) active · \(model.dailyLimits.reachedSitesCount) reached"
+    }
+
+    private func sitePriorityRank(_ site: DailyLimitSite) -> Int {
+        if site.activeBreak != nil { return 0 }
+        if site.isEnabled && site.isReached { return 1 }
+        if site.isEnabled { return 2 }
+        return 3
+    }
+
+    // MARK: - Footer Actions
+
+    private var footerSection: some View {
+        VStack(spacing: 2) {
+            PopoverFooterButton(
+                title: "Open Focusward…",
+                icon: "arrow.up.forward.square",
+                shortcut: "⌘O",
+                emphasize: true,
+                action: showMainWindow
+            )
+            .keyboardShortcut("o", modifiers: .command)
+
+            PopoverFooterButton(
+                title: "Quit Focusward",
+                icon: "power",
+                shortcut: "⌘Q",
+                emphasize: false
+            ) {
+                NSApp.terminate(nil)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(StillnessColor.popoverHeaderFill)
     }
 }
 
-private struct MenuActionRow: View {
+private struct PopoverSiteRow: View {
+    let site: DailyLimitSite
+    let masterActive: Bool
+
+    private var isEffectivelyActive: Bool { masterActive && site.isEnabled }
+
+    var body: some View {
+        HStack {
+            Text(site.domain)
+                .font(StillnessFont.monoSm)
+                .foregroundStyle(StillnessColor.onSurface)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 8)
+
+            if !isEffectivelyActive {
+                Text("Paused")
+                    .font(StillnessFont.monoSm)
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+            } else if let activeBreak = site.activeBreak {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(countdownText(seconds: activeBreak.secondsLeft(at: context.date)))
+                        .font(StillnessFont.monoSm.weight(.medium))
+                        .foregroundStyle(StillnessColor.secondary)
+                }
+            } else if site.isReached {
+                Text("Reached")
+                    .font(StillnessFont.monoSm.weight(.medium))
+                    .foregroundStyle(StillnessColor.error)
+            } else {
+                Text("\(site.remainingMinutes)m left")
+                    .font(StillnessFont.monoSm)
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous)
+                .fill(StillnessColor.surfaceContainerLow.opacity(0.8))
+        )
+    }
+}
+
+private struct PopoverFooterButton: View {
     let title: String
-    var shortcut: String?
+    let icon: String
+    let shortcut: String
+    let emphasize: Bool
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isHovered ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
+                    .frame(width: 16)
                 Text(title)
+                    .font(StillnessFont.labelMd)
+                    .foregroundStyle(emphasize || isHovered ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
                 Spacer()
-                if let shortcut {
-                    Text(shortcut)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(FocuswardPalette.faint)
-                }
+                Text(shortcut)
+                    .font(StillnessFont.monoSm)
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
             }
-            .font(.system(size: 12.5))
-            .foregroundStyle(isHovered ? FocuswardPalette.ink : FocuswardPalette.muted)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isHovered ? FocuswardPalette.rowHover : .clear)
+                RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous)
+                    .fill(isHovered ? StillnessColor.surfaceContainer : .clear)
             )
-            .padding(.horizontal, -8)
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
