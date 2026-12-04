@@ -4,13 +4,14 @@ import SwiftUI
 struct FocuswardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = FocuswardModel.shared
-    @State private var selectedSection: FocuswardSection? = .focusSession
+    @State private var selectedSection: FocuswardSection? = .blockSession
 
     var body: some Scene {
         Window("Focusward", id: "main") {
             MainWindowContent(model: model, appDelegate: appDelegate, selectedSection: $selectedSection)
         }
-        .defaultSize(width: 880, height: 660)
+        .defaultSize(width: 1020, height: 740)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             SectionCommands(selectedSection: $selectedSection)
         }
@@ -36,10 +37,10 @@ private struct MainWindowContent: View {
         let content = ContentView(selectedSection: $selectedSection)
             .environment(model)
             .frame(
-                minWidth: 760,
-                idealWidth: 880,
-                minHeight: 600,
-                idealHeight: 660
+                minWidth: 860,
+                idealWidth: 1020,
+                minHeight: 620,
+                idealHeight: 740
             )
             .onAppear {
                 appDelegate.openMainWindow = {
