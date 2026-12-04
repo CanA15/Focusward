@@ -51,6 +51,7 @@ struct StatisticsView: View {
                 timeframe = selected
             }
         }
+        .frame(minHeight: 68, alignment: .center)
     }
 
     // MARK: - 3-Column KPI Summary Row
@@ -86,6 +87,7 @@ struct StatisticsView: View {
                 highlightSubtitle: false
             )
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func focusSubtitle(for summary: StatisticsSummary) -> String {
@@ -140,6 +142,7 @@ struct StatisticsView: View {
                         }
                     }
                 }
+                .frame(minHeight: 28, alignment: .center)
 
                 StillnessDivider()
 
@@ -287,11 +290,13 @@ private struct KPICard: View {
     var body: some View {
         StillnessCard(cornerRadius: StillnessRadius.md, padding: 20) {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
+                HStack(spacing: 6) {
                     Text(title)
                         .font(StillnessFont.labelMd)
                         .foregroundStyle(StillnessColor.onSurfaceVariant)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 4)
                     Image(systemName: icon)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(iconColor)
@@ -305,14 +310,16 @@ private struct KPICard: View {
                         .foregroundStyle(StillnessColor.onSurface)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
+                        .frame(minHeight: 42, alignment: .leading)
 
                     Text(subtitle)
                         .font(StillnessFont.bodySm.monospacedDigit())
                         .foregroundStyle(highlightSubtitle ? StillnessColor.secondary : StillnessColor.onSurfaceVariant)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 }
