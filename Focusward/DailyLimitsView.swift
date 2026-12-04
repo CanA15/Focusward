@@ -430,8 +430,10 @@ private struct DailyLimitRow: View {
                         .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .disabled(isMasterActive)
                 .opacity(!isMasterActive && isHovered ? 1 : 0)
                 .allowsHitTesting(!isMasterActive && isHovered)
+                .accessibilityHidden(isMasterActive)
                 .accessibilityLabel("Remove \(site.domain)")
                 .help("Remove \(site.domain)")
 
