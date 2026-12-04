@@ -439,14 +439,14 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             let lastIndex = max(0, dates.count - 1)
             return dates.enumerated().map { idx, day in
                 let dayNumber = calendar.component(.day, from: day)
-                let showTick = idx == 0 || idx == lastIndex || idx % 7 == 0
+                let showTick = idx == 0 || idx == lastIndex || (idx % 7 == 0 && lastIndex - idx >= 3)
                 return FocusChartBar(
                     id: dayKey(for: day, calendar: calendar),
                     axisLabel: "\(dayNumber)",
                     valueLabel: formatBarHours(rawHours[idx]),
                     hours: rawHours[idx],
                     isPeak: idx == peakIndex,
-                    showsValueLabel: idx == peakIndex && maxHours > 0,
+                    showsValueLabel: false,
                     showsAxisLabel: showTick
                 )
             }

@@ -7,7 +7,7 @@ struct StatisticsView: View {
     init() {}
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 30, paused: !model.isSessionActive)) { context in
+        TimelineView(.periodic(from: .now, by: model.isSessionActive ? 30 : 60)) { context in
             let summary = model.statisticsSummary(for: timeframe, at: context.date)
 
             ScrollView {
@@ -82,7 +82,7 @@ struct StatisticsView: View {
                 icon: "checkmark.shield",
                 iconColor: StillnessColor.secondary,
                 value: "\(summary.frictionSaves)",
-                subtitle: "Aborted \(model.unlockFrictionDelay.label) hold unlocks",
+                subtitle: "Aborted timed-friction holds",
                 highlightSubtitle: false
             )
         }
@@ -101,6 +101,7 @@ struct StatisticsView: View {
 
     private func focusChartCard(summary: StatisticsSummary) -> some View {
         let maxHours = max(summary.bars.map(\.hours).max() ?? 0, 0.25)
+        let peakBar = summary.bars.first(where: \.isPeak)
 
         return StillnessCard(cornerRadius: StillnessRadius.md, padding: 20) {
             VStack(alignment: .leading, spacing: 16) {
@@ -109,7 +110,7 @@ struct StatisticsView: View {
                         Image(systemName: "chart.bar.xaxis")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(StillnessColor.primary)
-                        Text("Daily Focus Hours")
+                        Text(timeframe == .today ? "Today's Focus Hours" : "Daily Focus Hours")
                             .font(StillnessFont.titleMd)
                             .foregroundStyle(StillnessColor.onSurface)
                     }
@@ -118,14 +119,18 @@ struct StatisticsView: View {
 
                     HStack(spacing: 16) {
                         legendItem(color: StillnessColor.primary, label: "Focus session")
-                        legendItem(color: StillnessColor.accent, label: timeframe == .today ? "Peak window" : "Peak day")
+                        if timeframe == .thirtyDays, let peakBar, peakBar.hours > 0 {
+                            legendItem(color: StillnessColor.secondary, label: "Peak day (\(peakBar.valueLabel))")
+                        } else {
+                            legendItem(color: StillnessColor.secondary, label: timeframe == .today ? "Peak window" : "Peak day")
+                        }
                     }
                 }
 
                 StillnessDivider()
 
                 GeometryReader { proxy in
-                    let barAreaHeight = max(40, proxy.size.height - 44)
+                    let barAreaHeight = max(40, proxy.size.height - (timeframe == .thirtyDays ? 28 : 46))
                     HStack(alignment: .bottom, spacing: timeframe == .thirtyDays ? 4 : 16) {
                         ForEach(summary.bars) { bar in
                             let fraction = bar.hours > 0 ? min(max(bar.hours / maxHours, 0.08), 1.0) : 0
@@ -134,11 +139,14 @@ struct StatisticsView: View {
                             VStack(spacing: 6) {
                                 Spacer(minLength: 0)
 
-                                Text(bar.showsValueLabel ? bar.valueLabel : " ")
-                                    .font(StillnessFont.monoSm.weight(bar.isPeak ? .semibold : .regular))
-                                    .foregroundStyle(bar.isPeak ? StillnessColor.secondary : StillnessColor.onSurfaceVariant)
-                                    .lineLimit(1)
-                                    .opacity(bar.showsValueLabel ? 1 : 0)
+                                if timeframe != .thirtyDays {
+                                    Text(bar.showsValueLabel ? bar.valueLabel : " ")
+                                        .font(StillnessFont.monoSm.weight(bar.isPeak ? .semibold : .regular))
+                                        .foregroundStyle(bar.isPeak ? StillnessColor.secondary : StillnessColor.onSurfaceVariant)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .opacity(bar.showsValueLabel ? 1 : 0)
+                                }
 
                                 UnevenRoundedRectangle(
                                     topLeadingRadius: timeframe == .thirtyDays ? 3 : 6,
@@ -150,15 +158,16 @@ struct StatisticsView: View {
                                 .fill(
                                     bar.hours == 0
                                         ? StillnessColor.surfaceContainer
-                                        : (bar.isPeak ? StillnessColor.accent : StillnessColor.primary.opacity(0.85))
+                                        : (bar.isPeak ? StillnessColor.secondary : StillnessColor.primary.opacity(0.85))
                                 )
                                 .frame(maxWidth: timeframe == .thirtyDays ? 14 : 40)
                                 .frame(height: barHeight)
 
                                 Text(bar.showsAxisLabel ? bar.axisLabel : " ")
-                                    .font(StillnessFont.labelSm.weight(bar.isPeak ? .semibold : .medium))
+                                    .font(StillnessFont.labelSm.monospacedDigit().weight(bar.isPeak ? .semibold : .medium))
                                     .foregroundStyle(bar.isPeak ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
                                     .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .opacity(bar.showsAxisLabel ? 1 : 0)
                             }
                             .frame(maxWidth: .infinity)
