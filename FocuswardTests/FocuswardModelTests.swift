@@ -456,6 +456,7 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["youtube.com"])
         XCTAssertEqual(summary.frictionSaves, 1)
         XCTAssertEqual(summary.totalFocusSeconds, 10 * 60, accuracy: 0.1)
+        XCTAssertEqual(summary.topBlockedWebsites.first?.savedSeconds ?? 0, 10 * 60, accuracy: 0.1)
 
         // Verify persistence across relaunch
         let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
@@ -463,6 +464,96 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(restoredSummary.totalBlockedAttempts, 1)
         XCTAssertEqual(restoredSummary.frictionSaves, 1)
         XCTAssertEqual(restoredSummary.totalFocusSeconds, 10 * 60, accuracy: 0.1)
+        XCTAssertEqual(restoredSummary.topBlockedWebsites.first?.savedSeconds ?? 0, 10 * 60, accuracy: 0.1)
+    }
+
+    func testSessionSavedTimeCountsRealTimeFromTheFirstAttemptAcrossRelaunch() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let store = try makeStore()
+        let browsers = FakeBrowsers(urls: ["https://youtube.com/", "https://www.reddit.com/"])
+        let model = makeModel(browsers: browsers, store: store, now: { currentTime })
+
+        model.addSessionSite("youtube.com")
+        model.addSessionSite("reddit.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+
+        currentTime = start.addingTimeInterval(5 * 60)
+        await model.monitorBrowsers(at: currentTime)
+        // A repeated attempt during the same block adds no extra time.
+        currentTime = start.addingTimeInterval(6 * 60)
+        await model.monitorBrowsers(at: currentTime)
+
+        let liveSummary = model.statisticsSummary(for: .sevenDays, at: start.addingTimeInterval(8 * 60))
+        XCTAssertEqual(liveSummary.totalBlockedAttempts, 4)
+        XCTAssertEqual(liveSummary.topBlockedWebsites.map(\.savedSeconds), [3 * 60, 3 * 60])
+
+        // Saved time keeps running in real time while Focusward relaunches during the session.
+        currentTime = start.addingTimeInterval(15 * 60)
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
+        let restoredSummary = restored.statisticsSummary(for: .sevenDays, at: currentTime)
+        XCTAssertEqual(restoredSummary.topBlockedWebsites.map(\.savedSeconds), [10 * 60, 10 * 60])
+
+        // The session completes at its end, even if Focusward checks later.
+        currentTime = start.addingTimeInterval(40 * 60)
+        restored.completeSessionIfExpired(at: currentTime)
+        let finalSummary = restored.statisticsSummary(for: .sevenDays, at: currentTime)
+        XCTAssertEqual(finalSummary.topBlockedWebsites.map(\.savedSeconds), [20 * 60, 20 * 60])
+        XCTAssertTrue(restored.statistics.openBlockedSpans.isEmpty)
+    }
+
+    func testSessionSavedTimeEndsWhenTheSessionEndedWhileFocuswardWasNotRunning() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let store = try makeStore()
+        let model = makeModel(browsers: FakeBrowsers(urls: ["https://youtube.com/"]), store: store, now: { currentTime })
+
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(25))
+        model.startSession()
+        currentTime = start.addingTimeInterval(10 * 60)
+        await model.monitorBrowsers(at: currentTime)
+
+        currentTime = start.addingTimeInterval(3 * 3_600)
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
+        let summary = restored.statisticsSummary(for: .sevenDays, at: currentTime)
+        XCTAssertEqual(summary.topBlockedWebsites.first?.savedSeconds ?? 0, 15 * 60, accuracy: 0.1)
+        XCTAssertTrue(restored.statistics.openBlockedSpans.isEmpty)
+    }
+
+    func testDailyLimitSavedTimeCountsRealTimeUntilABreakOrDeactivation() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let browsers = FakeBrowsers(urls: ["https://www.youtube.com/watch?v=1", "https://reddit.com/"])
+        let model = try makeModel(browsers: browsers, now: { currentTime })
+
+        model.setDailyDraftAllowanceMinutes(30)
+        model.dailyDraftDomain = "youtube.com"
+        model.addDailyDraftSite()
+        model.dailyDraftDomain = "reddit.com"
+        model.addDailyDraftSite()
+        model.setDailyLimitsActive(true)
+
+        await model.monitorBrowsers(at: currentTime)
+        let earlySummary = model.statisticsSummary(for: .sevenDays, at: start.addingTimeInterval(90))
+        XCTAssertEqual(earlySummary.topBlockedWebsites.map(\.savedSeconds), [90, 90])
+
+        // A break opens the website, so its saved time stops when the break starts.
+        currentTime = start.addingTimeInterval(4 * 60)
+        try model.startDailyBreak(for: "youtube.com", minutes: 5)
+
+        // Turning off Daily Limits ends the saved time of every other website.
+        currentTime = start.addingTimeInterval(7 * 60)
+        model.setDailyLimitsActive(false)
+
+        let summary = model.statisticsSummary(for: .sevenDays, at: start.addingTimeInterval(60 * 60))
+        let savedByDomain = Dictionary(
+            uniqueKeysWithValues: summary.topBlockedWebsites.map { ($0.domain, $0.savedSeconds) }
+        )
+        XCTAssertEqual(savedByDomain["youtube.com"] ?? 0, 4 * 60, accuracy: 0.1)
+        XCTAssertEqual(savedByDomain["reddit.com"] ?? 0, 7 * 60, accuracy: 0.1)
+        XCTAssertTrue(model.statistics.openBlockedSpans.isEmpty)
     }
 
     private func makeModel(

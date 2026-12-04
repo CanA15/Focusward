@@ -76,6 +76,26 @@ struct StatisticsSummary: Equatable, Sendable {
     let topBlockedWebsites: [BlockedWebsiteStat]
 }
 
+enum BlockSource: String, Codable, Sendable {
+    case session
+    case dailyLimit
+}
+
+// Saved time runs in real clock time from the first blocked attempt until the block that stopped it lifts.
+struct BlockedSpan: Codable, Equatable, Sendable {
+    let since: Date
+    let until: Date
+    let source: BlockSource
+
+    var isValid: Bool {
+        let length = until.timeIntervalSince(since)
+        return since.timeIntervalSinceReferenceDate.isFinite
+            && length.isFinite
+            && length > 0
+            && length <= FocusStatistics.maxBlockedSpanSeconds
+    }
+}
+
 struct DailyStatisticsRecord: Codable, Equatable, Sendable {
     static let maxDailyFocusSeconds: TimeInterval = 86_400
     static let maxHourlyFocusSeconds: TimeInterval = 3_600
@@ -223,18 +243,28 @@ struct DailyStatisticsRecord: Codable, Equatable, Sendable {
 
 struct FocusStatistics: Codable, Equatable, Sendable {
     static let maxRetainedDays = 90
-    static let defaultDailyLimitSavedSecondsPerAttempt: TimeInterval = 5 * 60
+    static let maxBlockedSpanSeconds = TimeInterval(FocusDuration.maximumMinutes * 60)
 
     private(set) var dailyRecords: [String: DailyStatisticsRecord]
+    // Websites that are still blocked after a blocked attempt, keyed by the normalized rule that blocked them.
+    private(set) var openBlockedSpans: [String: BlockedSpan]
 
-    init(dailyRecords: [String: DailyStatisticsRecord] = [:]) {
+    init(
+        dailyRecords: [String: DailyStatisticsRecord] = [:],
+        openBlockedSpans: [String: BlockedSpan] = [:]
+    ) {
         self.dailyRecords = Self.sanitizeKeys(dailyRecords)
+        self.openBlockedSpans = Self.sanitizeSpans(openBlockedSpans)
     }
 
+    // Statistics saved before saved-time spans existed have no openBlockedSpans field.
+    // Unreadable spans are dropped so they never cost the rest of the history.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let raw = try container.decodeIfPresent([String: DailyStatisticsRecord].self, forKey: .dailyRecords) ?? [:]
+        let rawSpans = (try? container.decodeIfPresent([String: BlockedSpan].self, forKey: .openBlockedSpans)) ?? [:]
         self.dailyRecords = Self.sanitizeKeys(raw)
+        self.openBlockedSpans = Self.sanitizeSpans(rawSpans)
     }
 
     mutating func recordFocusSession(
@@ -292,19 +322,56 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         pruneOlderRecords(relativeTo: date, calendar: calendar)
     }
 
-    mutating func recordSavedTime(
+    // Starts counting saved time at the first blocked attempt. Later attempts during the same block add no time.
+    mutating func beginBlockedSpan(
         domain: String,
-        seconds: TimeInterval,
+        source: BlockSource,
         at date: Date,
+        until blockEnd: Date,
         calendar: Calendar = .current
     ) {
-        guard seconds.isFinite, seconds > 0 else { return }
         guard let normalized = DomainMatcher.normalizeRule(domain) else { return }
-        let key = Self.dayKey(for: date, calendar: calendar)
-        var record = dailyRecords[key] ?? DailyStatisticsRecord()
-        record.recordSavedTime(domain: normalized, seconds: seconds)
-        dailyRecords[key] = record
+        settleBlockedSpans(at: date, calendar: calendar)
+        if let existing = openBlockedSpans[normalized] {
+            if existing.source == source, existing.until == blockEnd { return }
+            // Another block took over this website. End the earlier span so no second counts twice.
+            closeBlockedSpan(for: normalized, at: date, calendar: calendar)
+            pruneOlderRecords(relativeTo: date, calendar: calendar)
+        }
+        let span = BlockedSpan(since: date, until: blockEnd, source: source)
+        guard span.isValid, openBlockedSpans.count < DailyStatisticsRecord.maxDomainsPerDay else { return }
+        openBlockedSpans[normalized] = span
+    }
+
+    // Ends the spans of a block that lifted before its planned end, such as an unlock or a break.
+    @discardableResult
+    mutating func endBlockedSpans(
+        source: BlockSource,
+        domain: String? = nil,
+        at date: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        let keys = openBlockedSpans
+            .filter { key, span in span.source == source && (domain == nil || key == domain) }
+            .map(\.key)
+        guard !keys.isEmpty else { return false }
+        for key in keys {
+            closeBlockedSpan(for: key, at: date, calendar: calendar)
+        }
         pruneOlderRecords(relativeTo: date, calendar: calendar)
+        return true
+    }
+
+    // Ends every span whose block ran out by the given date, at the moment it ran out.
+    @discardableResult
+    mutating func settleBlockedSpans(at date: Date, calendar: Calendar = .current) -> Bool {
+        let keys = openBlockedSpans.filter { $0.value.until <= date }.map(\.key)
+        guard !keys.isEmpty else { return false }
+        for key in keys {
+            closeBlockedSpan(for: key, at: date, calendar: calendar)
+        }
+        pruneOlderRecords(relativeTo: date, calendar: calendar)
+        return true
     }
 
     mutating func recordFrictionSave(
@@ -322,7 +389,6 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         for timeframe: StatisticsTimeframe,
         asOf date: Date,
         activeSessionStart: Date? = nil,
-        activeSessionBlockedAt: [String: Date] = [:],
         clockFormat: StatisticsClockFormat = .defaultFormat,
         calendar: Calendar = .current
     ) -> StatisticsSummary {
@@ -330,16 +396,9 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         var working = self
         if let activeSessionStart, date > activeSessionStart {
             working.recordFocusSession(from: activeSessionStart, to: date, completed: false, calendar: calendar)
-            let maxSpan = max(60, date.timeIntervalSince(activeSessionStart))
-            for (domain, firstBlockedAt) in activeSessionBlockedAt {
-                let elapsedSinceBlock = max(60, date.timeIntervalSince(firstBlockedAt))
-                working.recordSavedTime(
-                    domain: domain,
-                    seconds: min(elapsedSinceBlock, maxSpan),
-                    at: date,
-                    calendar: calendar
-                )
-            }
+        }
+        for key in working.openBlockedSpans.keys {
+            working.closeBlockedSpan(for: key, at: date, calendar: calendar)
         }
 
         let todayStart = calendar.startOfDay(for: date)
@@ -390,14 +449,10 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         }
         let maxAttempts = sortedDomains.first?.value ?? 0
         let topBlocked = sortedDomains.prefix(8).map { domain, attempts in
-            let recordedSaved = domainSavedSeconds[domain] ?? 0
-            let saved = recordedSaved > 0
-                ? recordedSaved
-                : TimeInterval(attempts) * Self.defaultDailyLimitSavedSecondsPerAttempt
-            return BlockedWebsiteStat(
+            BlockedWebsiteStat(
                 domain: domain,
                 attempts: attempts,
-                savedSeconds: saved,
+                savedSeconds: domainSavedSeconds[domain] ?? 0,
                 relativeShare: maxAttempts > 0 ? Double(attempts) / Double(maxAttempts) : 0,
                 percentOfTotal: totalBlocks > 0 ? Int((Double(attempts) / Double(totalBlocks) * 100).rounded()) : 0
             )
@@ -444,6 +499,14 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         return "\(minutes)m"
     }
 
+    static func formatSavedDuration(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds >= 1 else { return "0s" }
+        if seconds < 60 {
+            return "\(Int(seconds))s"
+        }
+        return formatFocusDuration(seconds)
+    }
+
     static func formatBarHours(_ hours: Double) -> String {
         guard hours.isFinite, hours > 0 else {
             return "0h"
@@ -467,6 +530,29 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         dailyRecords = Self.boundRecordCount(
             dailyRecords.filter { $0.key >= cutoffKey && $0.key <= maxAllowedKey }
         )
+    }
+
+    // Adds the span to saved time, split at midnight so each day keeps its own share.
+    private mutating func closeBlockedSpan(for domain: String, at date: Date, calendar: Calendar) {
+        guard let span = openBlockedSpans.removeValue(forKey: domain) else { return }
+        let end = min(date, span.until)
+        var cursor = span.since
+        var iterations = 0
+        let maxIterations = FocusDuration.maximumHours / 24 + 3
+
+        while cursor < end && iterations < maxIterations {
+            iterations += 1
+            let nextDay = calendar.dateInterval(of: .day, for: cursor)?.end ?? end
+            let segmentEnd = min(end, nextDay)
+            let segmentSeconds = segmentEnd.timeIntervalSince(cursor)
+            if segmentSeconds <= 0 { break }
+
+            let key = Self.dayKey(for: cursor, calendar: calendar)
+            var record = dailyRecords[key] ?? DailyStatisticsRecord()
+            record.recordSavedTime(domain: domain, seconds: segmentSeconds)
+            dailyRecords[key] = record
+            cursor = segmentEnd
+        }
     }
 
     private static func trailingDates(endingAt endDayStart: Date, count: Int, calendar: Calendar) -> [Date] {
@@ -565,6 +651,21 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             clean[key] = record
         }
         return boundRecordCount(clean)
+    }
+
+    private static func sanitizeSpans(_ raw: [String: BlockedSpan]) -> [String: BlockedSpan] {
+        var clean: [String: BlockedSpan] = [:]
+        for (domain, span) in raw.sorted(by: { $0.key < $1.key }) where span.isValid {
+            guard
+                let normalized = DomainMatcher.normalizeRule(domain),
+                clean[normalized] == nil,
+                clean.count < DailyStatisticsRecord.maxDomainsPerDay
+            else {
+                continue
+            }
+            clean[normalized] = span
+        }
+        return clean
     }
 
     private static func boundRecordCount(_ records: [String: DailyStatisticsRecord]) -> [String: DailyStatisticsRecord] {

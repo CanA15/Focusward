@@ -7,7 +7,7 @@ struct StatisticsView: View {
     init() {}
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: model.isSessionActive ? 30 : 60)) { context in
+        TimelineView(.periodic(from: .now, by: model.isProtectionActive ? 30 : 60)) { context in
             let summary = model.statisticsSummary(for: timeframe, at: context.date)
 
             ScrollView {
@@ -260,7 +260,7 @@ struct StatisticsView: View {
                             )
                             .frame(maxWidth: .infinity)
 
-                            Text("\(item.attempts) block\(item.attempts == 1 ? "" : "s") · \(FocusStatistics.formatFocusDuration(item.savedSeconds)) saved")
+                            Text("\(item.attempts) block\(item.attempts == 1 ? "" : "s") · \(FocusStatistics.formatSavedDuration(item.savedSeconds)) saved")
                                 .font(StillnessFont.monoMd)
                                 .foregroundStyle(StillnessColor.onSurfaceVariant)
                                 .lineLimit(1)
