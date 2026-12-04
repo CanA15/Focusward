@@ -386,9 +386,9 @@ private struct DailyLimitRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 12) {
             // Left: Icon + Domain
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 DomainIconBadge(domain: site.domain, isDimmed: !site.isEnabled, size: 36)
                 Text(site.domain)
                     .font(StillnessFont.monoMd)
@@ -397,7 +397,7 @@ private struct DailyLimitRow: View {
                     .truncationMode(.tail)
                     .textSelection(.enabled)
             }
-            .frame(minWidth: 150, maxWidth: 210, alignment: .leading)
+            .frame(minWidth: 132, maxWidth: 210, alignment: .leading)
 
             // Middle: Usage readout + progress bar
             VStack(alignment: .leading, spacing: 6) {
