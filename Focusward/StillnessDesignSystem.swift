@@ -448,7 +448,8 @@ struct StillnessHoldButton: View {
     let onComplete: () -> Void
 
     @State private var pressStart: Date?
-    @State private var didCompleteCurrentPress = false
+    @State private var pressToken = UUID()
+    @State private var completedToken: UUID?
 
     private var horizontalPadding: CGFloat { compact ? 12 : 20 }
     private var verticalPadding: CGFloat { compact ? 7 : 11 }
@@ -489,22 +490,30 @@ struct StillnessHoldButton: View {
             .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
         }
         .onLongPressGesture(minimumDuration: duration, maximumDistance: 44) {
-            didCompleteCurrentPress = true
+            completedToken = pressToken
             pressStart = nil
             onComplete()
         } onPressingChanged: { pressing in
             if pressing {
-                didCompleteCurrentPress = false
+                let token = UUID()
+                pressToken = token
+                completedToken = nil
                 pressStart = Date()
             } else {
-                if let start = pressStart, !didCompleteCurrentPress {
-                    let held = Date().timeIntervalSince(start)
-                    if held >= 0.5 && held < duration {
-                        onAbort?()
+                let token = pressToken
+                let startedAt = pressStart
+                pressStart = nil
+                guard let startedAt else { return }
+                let abortHandler = onAbort
+                let targetDuration = duration
+                Task { @MainActor in
+                    await Task.yield()
+                    guard completedToken != token else { return }
+                    let held = Date().timeIntervalSince(startedAt)
+                    if held >= 0.5 && held < max(0.5, targetDuration - 0.15) {
+                        abortHandler?()
                     }
                 }
-                pressStart = nil
-                didCompleteCurrentPress = false
             }
         }
         .accessibilityElement(children: .ignore)
@@ -515,13 +524,16 @@ struct StillnessHoldButton: View {
 
     private func currentProgress(at date: Date) -> Double {
         guard let pressStart, duration > 0 else { return 0 }
-        return min(max(date.timeIntervalSince(pressStart) / duration, 0), 1)
+        let elapsed = max(0, date.timeIntervalSince(pressStart))
+        return min(elapsed / duration, 1)
     }
 
     private func remainingSeconds(at date: Date) -> Int {
-        guard let pressStart else { return max(1, Int(duration.rounded())) }
-        let left = duration - date.timeIntervalSince(pressStart)
-        return max(1, Int(ceil(left)))
+        let totalSeconds = max(1, Int(duration.rounded()))
+        guard let pressStart else { return totalSeconds }
+        let elapsed = max(0, date.timeIntervalSince(pressStart))
+        let left = max(0, duration - elapsed)
+        return min(totalSeconds, max(1, Int(ceil(left))))
     }
 }
 
