@@ -49,6 +49,7 @@ final class FocuswardModel {
     private let now: () -> Date
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var sessionExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var activeSessionBlockedAt: [String: Date] = [:]
 
     // Tests turn off the automatic monitor and pass controlled dates.
     init(
@@ -261,6 +262,7 @@ final class FocuswardModel {
         let end = start.addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))
         sessionStart = start
         sessionEnd = end
+        activeSessionBlockedAt = [:]
         redirectedTabCount = 0
         automationMessage = "Starting browser monitoring…"
         store.sessionStart = start
@@ -400,11 +402,13 @@ final class FocuswardModel {
         calendar: Calendar = .current
     ) -> StatisticsSummary {
         let queryDate = date ?? now()
-        let activeStart = isSessionActive(at: queryDate) ? sessionStart : nil
+        let sessionIsActive = isSessionActive(at: queryDate)
+        let activeStart = sessionIsActive ? sessionStart : nil
         return statistics.summary(
             for: timeframe,
             asOf: queryDate,
             activeSessionStart: activeStart,
+            activeSessionBlockedAt: sessionIsActive ? activeSessionBlockedAt : [:],
             clockFormat: statisticsClockFormat,
             calendar: calendar
         )
@@ -475,6 +479,9 @@ final class FocuswardModel {
                         sessionRedirects += 1
                         let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
                         statistics.recordBlockedAttempt(domain: matchedRule, at: date)
+                        if activeSessionBlockedAt[matchedRule] == nil {
+                            activeSessionBlockedAt[matchedRule] = date
+                        }
                     }
                 } catch {
                     errors.append(error.localizedDescription)
@@ -494,6 +501,11 @@ final class FocuswardModel {
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         dailyRedirects += 1
                         statistics.recordBlockedAttempt(domain: site.domain, at: date)
+                        statistics.recordSavedTime(
+                            domain: site.domain,
+                            seconds: FocusStatistics.defaultDailyLimitSavedSecondsPerAttempt,
+                            at: date
+                        )
                     }
                 } catch {
                     errors.append(error.localizedDescription)
@@ -572,13 +584,25 @@ final class FocuswardModel {
     }
 
     private func finishSession(message: String, completed: Bool, at date: Date) {
-        if let start = sessionStart {
-            let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
-            if effectiveEnd > start {
-                statistics.recordFocusSession(from: start, to: effectiveEnd, completed: completed)
-                persistStatistics()
-            }
+        var didUpdateStatistics = false
+        let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
+        if let start = sessionStart, effectiveEnd > start {
+            statistics.recordFocusSession(from: start, to: effectiveEnd, completed: completed)
+            didUpdateStatistics = true
         }
+        if !activeSessionBlockedAt.isEmpty {
+            let maxSpan = sessionStart.map { max(60, effectiveEnd.timeIntervalSince($0)) }
+                ?? DailyStatisticsRecord.maxDailyFocusSeconds
+            for (domain, firstBlockedAt) in activeSessionBlockedAt {
+                let protectedSpan = max(60, effectiveEnd.timeIntervalSince(firstBlockedAt))
+                statistics.recordSavedTime(domain: domain, seconds: min(protectedSpan, maxSpan), at: effectiveEnd)
+            }
+            didUpdateStatistics = true
+        }
+        if didUpdateStatistics {
+            persistStatistics()
+        }
+        activeSessionBlockedAt = [:]
         sessionStart = nil
         sessionEnd = nil
         store.clearSession()
