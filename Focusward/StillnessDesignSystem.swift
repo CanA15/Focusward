@@ -202,6 +202,7 @@ struct StillnessCard<Content: View>: View {
 
     var body: some View {
         content()
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(padding)
             .background {
                 let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -438,6 +439,7 @@ struct StillnessStatusPill: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(background, in: Capsule())
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
