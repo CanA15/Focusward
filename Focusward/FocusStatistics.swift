@@ -16,9 +16,37 @@ enum StatisticsTimeframe: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum StatisticsClockFormat: String, CaseIterable, Codable, Identifiable, Sendable {
+    case twelveHour = "AM/PM"
+    case twentyFourHour = "24h"
+
+    static let defaultFormat: StatisticsClockFormat = .twelveHour
+
+    var id: Self { self }
+
+    var todayBucketLabels: [String] {
+        switch self {
+        case .twelveHour:
+            ["12 AM", "4 AM", "8 AM", "12 PM", "4 PM", "8 PM"]
+        case .twentyFourHour:
+            ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"]
+        }
+    }
+
+    var todayBucketRangeLabels: [String] {
+        switch self {
+        case .twelveHour:
+            ["12 AM – 4 AM", "4 AM – 8 AM", "8 AM – 12 PM", "12 PM – 4 PM", "4 PM – 8 PM", "8 PM – 12 AM"]
+        case .twentyFourHour:
+            ["00:00 – 04:00", "04:00 – 08:00", "08:00 – 12:00", "12:00 – 16:00", "16:00 – 20:00", "20:00 – 24:00"]
+        }
+    }
+}
+
 struct FocusChartBar: Equatable, Identifiable, Sendable {
     let id: String
     let axisLabel: String
+    let tooltipLabel: String
     let valueLabel: String
     let hours: Double
     let isPeak: Bool
@@ -244,6 +272,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         for timeframe: StatisticsTimeframe,
         asOf date: Date,
         activeSessionStart: Date? = nil,
+        clockFormat: StatisticsClockFormat = .defaultFormat,
         calendar: Calendar = .current
     ) -> StatisticsSummary {
         // Build a working copy that includes any in-progress session elapsed seconds.
@@ -308,6 +337,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             timeframe: timeframe,
             dates: currentDates,
             records: working.dailyRecords,
+            clockFormat: clockFormat,
             calendar: calendar
         )
 
@@ -380,12 +410,14 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         timeframe: StatisticsTimeframe,
         dates: [Date],
         records: [String: DailyStatisticsRecord],
+        clockFormat: StatisticsClockFormat,
         calendar: Calendar
     ) -> [FocusChartBar] {
         switch timeframe {
         case .today:
             let record = dates.last.flatMap { records[dayKey(for: $0, calendar: calendar)] }
-            let bucketLabels = ["12a", "4a", "8a", "12p", "4p", "8p"]
+            let bucketLabels = clockFormat.todayBucketLabels
+            let rangeLabels = clockFormat.todayBucketRangeLabels
             let rawHours: [Double] = (0 ..< 6).map { bucket in
                 let startHour = bucket * 4
                 let secs = (startHour ..< (startHour + 4)).reduce(0.0) { sum, hour in
@@ -399,6 +431,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
                 FocusChartBar(
                     id: "bucket-\(idx)",
                     axisLabel: bucketLabels[idx],
+                    tooltipLabel: rangeLabels[idx],
                     valueLabel: formatBarHours(hours),
                     hours: hours,
                     isPeak: idx == peakIndex,
@@ -422,6 +455,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
                 return FocusChartBar(
                     id: dayKey(for: day, calendar: calendar),
                     axisLabel: label,
+                    tooltipLabel: label,
                     valueLabel: formatBarHours(rawHours[idx]),
                     hours: rawHours[idx],
                     isPeak: idx == peakIndex,
@@ -440,9 +474,11 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             return dates.enumerated().map { idx, day in
                 let dayNumber = calendar.component(.day, from: day)
                 let showTick = idx == 0 || idx == lastIndex || (idx % 7 == 0 && lastIndex - idx >= 3)
+                let key = dayKey(for: day, calendar: calendar)
                 return FocusChartBar(
-                    id: dayKey(for: day, calendar: calendar),
+                    id: key,
                     axisLabel: "\(dayNumber)",
+                    tooltipLabel: key,
                     valueLabel: formatBarHours(rawHours[idx]),
                     hours: rawHours[idx],
                     isPeak: idx == peakIndex,

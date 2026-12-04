@@ -131,6 +131,19 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.preferredDurationMinutes, FocusDuration.maximumMinutes)
     }
 
+    func testPersistsAndValidatesStatisticsClockFormat() throws {
+        let defaults = try makeDefaults()
+        let store = SessionStore(defaults: defaults)
+
+        XCTAssertEqual(store.statisticsClockFormat, .twelveHour)
+
+        store.statisticsClockFormat = .twentyFourHour
+        XCTAssertEqual(SessionStore(defaults: defaults).statisticsClockFormat, .twentyFourHour)
+
+        defaults.set("invalid", forKey: "statisticsClockFormat")
+        XCTAssertEqual(SessionStore(defaults: defaults).statisticsClockFormat, .defaultFormat)
+    }
+
     private func makeDefaults() throws -> UserDefaults {
         let suiteName = "FocuswardTests.\(UUID().uuidString)"
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }

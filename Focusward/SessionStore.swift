@@ -15,6 +15,7 @@ final class SessionStore {
         static let unreadableDailyLimits = "unreadableDailyLimits"
         static let focusStatistics = "focusStatistics"
         static let unreadableFocusStatistics = "unreadableFocusStatistics"
+        static let statisticsClockFormat = "statisticsClockFormat"
     }
 
     private static let maxStoredSites = 500
@@ -77,6 +78,18 @@ final class SessionStore {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Key.unlockFrictionSeconds)
+        }
+    }
+
+    var statisticsClockFormat: StatisticsClockFormat {
+        get {
+            guard let raw = defaults.string(forKey: Key.statisticsClockFormat) else {
+                return .defaultFormat
+            }
+            return StatisticsClockFormat(rawValue: raw) ?? .defaultFormat
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.statisticsClockFormat)
         }
     }
 

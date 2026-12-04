@@ -41,6 +41,7 @@ final class FocuswardModel {
     private(set) var dailyLimitsMessage: String
     private(set) var dailyRedirectedTabCount = 0
     private(set) var statistics: FocusStatistics
+    private(set) var statisticsClockFormat: StatisticsClockFormat
 
     private let store: SessionStore
     private let browserAutomation: any BrowserTabAutomation
@@ -110,6 +111,7 @@ final class FocuswardModel {
         self.dailyLimits = restoredDailyLimits
         self.dailyLimitsMessage = initialDailyLimitsMessage
         self.statistics = restoredStatistics
+        self.statisticsClockFormat = store.statisticsClockFormat
 
         if statisticsChanged {
             persistStatistics()
@@ -387,6 +389,11 @@ final class FocuswardModel {
         persistStatistics()
     }
 
+    func setStatisticsClockFormat(_ format: StatisticsClockFormat) {
+        statisticsClockFormat = format
+        store.statisticsClockFormat = format
+    }
+
     func statisticsSummary(
         for timeframe: StatisticsTimeframe,
         at date: Date? = nil,
@@ -398,6 +405,7 @@ final class FocuswardModel {
             for: timeframe,
             asOf: queryDate,
             activeSessionStart: activeStart,
+            clockFormat: statisticsClockFormat,
             calendar: calendar
         )
     }

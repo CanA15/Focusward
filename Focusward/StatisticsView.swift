@@ -118,6 +118,18 @@ struct StatisticsView: View {
                     Spacer()
 
                     HStack(spacing: 16) {
+                        if timeframe == .today {
+                            StillnessSegmentedControl(
+                                options: StatisticsClockFormat.allCases,
+                                selection: model.statisticsClockFormat,
+                                label: \.rawValue,
+                                isMonospaced: true
+                            ) { format in
+                                model.setStatisticsClockFormat(format)
+                            }
+                            .help("Switch between 12-hour (AM/PM) and 24-hour time")
+                        }
+
                         legendItem(color: StillnessColor.primary, label: "Focus session")
                         if timeframe == .thirtyDays, let peakBar, peakBar.hours > 0 {
                             legendItem(color: StillnessColor.secondary, label: "Peak day (\(peakBar.valueLabel))")
@@ -171,7 +183,7 @@ struct StatisticsView: View {
                                     .opacity(bar.showsAxisLabel ? 1 : 0)
                             }
                             .frame(maxWidth: .infinity)
-                            .help("\(bar.axisLabel): \(bar.valueLabel)")
+                            .help("\(bar.tooltipLabel): \(bar.valueLabel)")
                         }
                     }
                 }

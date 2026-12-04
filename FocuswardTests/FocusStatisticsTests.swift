@@ -167,6 +167,17 @@ final class FocusStatisticsTests: XCTestCase {
         XCTAssertEqual(FocusStatistics.formatBarHours(.infinity), "0h")
     }
 
+    func testFormatsTodayBarsInTwelveHourAndTwentyFourHourClockFormats() throws {
+        let stats = FocusStatistics()
+        let today = try date(2026, 8, 27, 15, 0)
+
+        let twelveHour = stats.summary(for: .today, asOf: today, clockFormat: .twelveHour, calendar: calendar)
+        XCTAssertEqual(twelveHour.bars.map(\.axisLabel), ["12 AM", "4 AM", "8 AM", "12 PM", "4 PM", "8 PM"])
+
+        let twentyFourHour = stats.summary(for: .today, asOf: today, clockFormat: .twentyFourHour, calendar: calendar)
+        XCTAssertEqual(twentyFourHour.bars.map(\.axisLabel), ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"])
+    }
+
     private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
         try XCTUnwrap(
             calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
