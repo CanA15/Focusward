@@ -16,9 +16,9 @@ Focusward must not require or contact a backend. The application bundle contains
 5. Focusward navigates a matching tab to the bundled `blocked.html` file.
 6. The native timers remain authoritative. The countdown displayed by the HTML file is informational.
 
-## Confirm and hold
+## Timed friction and hold-to-unlock
 
-To end a timed session early or turn off Daily Limits, the user confirms and then holds a button for 30 seconds. To start a Daily Limits break, the user confirms and holds a button for 5 seconds. A long press has no keyboard equivalent, so a keyboard-only user cannot complete these steps.
+To end a timed Block Session early or turn off Daily Limits, the user holds the unlock button continuously for the configured unlock friction delay (`15s`, `30s`, or `60s`, locked while a session is active). Releasing early resets the linear progress fill and records a local Friction Save in Statistics. To start a Daily Limits break, the user selects a length and holds a button for 5 seconds. A long press has no keyboard equivalent, so a keyboard-only user cannot bypass the hold.
 
 While a timed session or Daily Limits are active, an ordinary quit is refused. A logout, restart, or shutdown can still quit Focusward.
 
@@ -26,19 +26,23 @@ While a timed session or Daily Limits are active, an ordinary quit is refused. A
 
 Daily Limits are independent from timed sessions. The user can activate either feature or both features.
 
-While Daily Limits are active, every listed website is blocked. Each website has a separate daily break time. A break opens one website for a length that the user selects, up to the break time left for that day.
+While Daily Limits are active, every enabled listed website is blocked (paused sites are skipped). Each website has a separate daily break allowance (from `0m` up to `1440m`). A site with `0m` allowance has no break time available and stays blocked all day. A break opens one website for a length that the user selects, up to the break time left for that day.
 
-To start a break, the user selects the length, confirms, and then holds a button for 5 seconds. To turn off Daily Limits, the user confirms and holds a button for 30 seconds.
+To start a break, the user selects the length and holds a button for 5 seconds. To turn off Daily Limits, the user holds for the configured unlock friction delay.
 
 A break uses clock time. Time counts while browsers are in the background, while the Mac sleeps, and while Focusward is not running. A break reserves its full length when it starts. If the user ends a break early, Focusward charges the time used, rounded up to whole minutes.
 
-Focusward resets all break time and ends all breaks at local midnight. Deactivation ends a break in progress and stops enforcement. Deactivation does not clear used break time. Configuration controls are available only while Daily Limits are inactive.
+Focusward resets all break time and ends all breaks at local midnight. Deactivation ends a break in progress and stops enforcement. Deactivation does not clear used break time. Configuration controls (adding/removing websites, `- / +` allowance steppers, and per-site toggles) are available only while Daily Limits are inactive.
 
 Each rule also applies to its subdomains, so Daily Limits do not accept two rules that cover the same hostnames. For example, `m.youtube.com` cannot be added when `youtube.com` is in the list.
 
-When both features apply to the same website, a timed session has priority. The user cannot start a break on a website when a session rule overlaps the Daily Limits rule. A session start ends a break on a website when a session rule overlaps that website's rule, and Focusward charges only the time used. A website added during a session has the same effect.
+When both features apply to the same website, a timed session has priority. The user cannot start a break on a website when a session rule overlaps the Daily Limits rule. A session start ends a break on a website when a session rule overlaps that website's rule, and Focusward charges only the time used.
 
-During a timed session, the user can add websites to the session list. The user cannot remove websites until the session ends.
+During a timed Block Session, the session block list and unlock friction delay are locked in the UI until the session ends or is unlocked via timed friction.
+
+## Local Statistics
+
+Focusward aggregates focus hours, completed sessions, aborted hold-to-unlock saves, and blocked attempt counts per normalized hostname in local `UserDefaults` (`FocusStatistics`), retaining at most 90 days of history. Complete URLs, paths, query parameters, and page titles are never persisted.
 
 ## Intentional limits
 
