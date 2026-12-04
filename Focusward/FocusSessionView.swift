@@ -112,10 +112,17 @@ struct FocusSessionView: View {
                     durationChipsRow
 
                     HStack(alignment: .firstTextBaseline, spacing: 16) {
-                        Text(sessionClockText(seconds: model.selectedDurationMinutes * 60))
-                            .font(StillnessFont.monoLg)
-                            .tracking(-0.75)
-                            .foregroundStyle(StillnessColor.onSurface)
+                        ZStack(alignment: .leading) {
+                            Text(model.selectedDurationMinutes >= 60 ? "00:00:00" : "00:00")
+                                .font(StillnessFont.monoLg)
+                                .tracking(-0.75)
+                                .hidden()
+                                .accessibilityHidden(true)
+                            Text(sessionClockText(seconds: model.selectedDurationMinutes * 60))
+                                .font(StillnessFont.monoLg)
+                                .tracking(-0.75)
+                                .foregroundStyle(StillnessColor.onSurface)
+                        }
 
                         Text("Focus Shield · \(countText(model.domains.count, singular: "website")) queued")
                             .font(StillnessFont.bodyMd.monospacedDigit())
@@ -123,8 +130,7 @@ struct FocusSessionView: View {
                             .lineLimit(1)
                     }
                 }
-
-                Spacer(minLength: 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 VStack(alignment: .trailing, spacing: 8) {
                     Button {
@@ -155,7 +161,9 @@ struct FocusSessionView: View {
                     Text("Requires \(model.unlockFrictionDelay.label) continuous hold to end early")
                         .font(StillnessFont.bodySm.monospacedDigit())
                         .foregroundStyle(StillnessColor.onSurfaceVariant)
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
 
             StillnessDivider()
@@ -226,14 +234,15 @@ struct FocusSessionView: View {
     }
 
     private var activeHeroContent: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let remaining = model.sessionSecondsLeft(at: context.date)
-            let progress = model.sessionProgress(at: context.date) ?? 0
-            let pct = Int((progress * 100).rounded())
-            let elapsed = activeElapsedSeconds(at: context.date)
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 24) {
+                // Only the live countdown column ticks every second; the Hold button stays completely static.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let remaining = model.sessionSecondsLeft(at: context.date)
+                    let progress = model.sessionProgress(at: context.date) ?? 0
+                    let pct = Int((progress * 100).rounded())
+                    let elapsed = activeElapsedSeconds(at: context.date)
 
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .center, spacing: 24) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(spacing: 10) {
                             StillnessStatusPill(
@@ -246,19 +255,29 @@ struct FocusSessionView: View {
                                 Text(endText(for: end))
                                     .font(StillnessFont.bodySm.monospacedDigit())
                                     .foregroundStyle(StillnessColor.onSurfaceVariant)
+                                    .lineLimit(1)
                             }
                         }
 
                         HStack(alignment: .firstTextBaseline, spacing: 16) {
-                            Text(countdownText(seconds: remaining))
-                                .font(StillnessFont.monoLg)
-                                .tracking(-0.75)
-                                .foregroundStyle(StillnessColor.onSurface)
-                                .contentTransition(.numericText(countsDown: true))
+                            ZStack(alignment: .leading) {
+                                Text(activeClockPlaceholder)
+                                    .font(StillnessFont.monoLg)
+                                    .tracking(-0.75)
+                                    .hidden()
+                                    .accessibilityHidden(true)
+
+                                Text(countdownText(seconds: remaining))
+                                    .font(StillnessFont.monoLg)
+                                    .tracking(-0.75)
+                                    .foregroundStyle(StillnessColor.onSurface)
+                                    .lineLimit(1)
+                            }
 
                             Text("\(countText(model.domains.count, singular: "website")) blocked")
                                 .font(StillnessFont.bodyMd.monospacedDigit())
                                 .foregroundStyle(StillnessColor.onSurfaceVariant)
+                                .lineLimit(1)
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
@@ -272,50 +291,59 @@ struct FocusSessionView: View {
                             .foregroundStyle(StillnessColor.onSurfaceVariant)
                         }
                     }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                    Spacer(minLength: 12)
-
-                    VStack(alignment: .trailing, spacing: 8) {
-                        StillnessHoldButton(
-                            idleTitle: "Hold \(model.unlockFrictionDelay.label) to Unlock",
-                            holdingTitle: { "Holding… \($0)s" },
-                            duration: model.unlockFrictionDelay.seconds,
-                            onAbort: {
-                                model.recordFrictionSave()
-                            },
-                            onComplete: {
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    model.endSessionEarly()
-                                }
+                VStack(alignment: .trailing, spacing: 8) {
+                    StillnessHoldButton(
+                        idleTitle: "Hold \(model.unlockFrictionDelay.label) to Unlock",
+                        holdingTitle: { "Holding… \($0)s" },
+                        duration: model.unlockFrictionDelay.seconds,
+                        onAbort: {
+                            model.recordFrictionSave()
+                        },
+                        onComplete: {
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                model.endSessionEarly()
                             }
-                        )
+                        }
+                    )
 
-                        Text("Requires \(model.unlockFrictionDelay.label) continuous hold to end early")
-                            .font(StillnessFont.bodySm.monospacedDigit())
-                            .foregroundStyle(StillnessColor.onSurfaceVariant)
-                    }
-                }
-
-                StillnessDivider()
-
-                HStack(alignment: .center, spacing: 16) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checkmark.shield")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(StillnessColor.secondary)
-                        Text("Block list locked until session ends")
-                            .font(StillnessFont.labelMd)
-                            .foregroundStyle(StillnessColor.onSurface)
-                    }
-
-                    Spacer()
-
-                    Text("\(model.unlockFrictionDelay.label) hold friction")
-                        .font(StillnessFont.monoMd)
+                    Text("Requires \(model.unlockFrictionDelay.label) continuous hold to end early")
+                        .font(StillnessFont.bodySm.monospacedDigit())
                         .foregroundStyle(StillnessColor.onSurfaceVariant)
+                        .lineLimit(1)
                 }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+
+            StillnessDivider()
+
+            HStack(alignment: .center, spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.shield")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(StillnessColor.secondary)
+                    Text("Block list locked until session ends")
+                        .font(StillnessFont.labelMd)
+                        .foregroundStyle(StillnessColor.onSurface)
+                }
+
+                Spacer()
+
+                Text("\(model.unlockFrictionDelay.label) hold friction")
+                    .font(StillnessFont.monoMd)
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
             }
         }
+    }
+
+    private var activeClockPlaceholder: String {
+        guard let start = model.sessionStart, let end = model.sessionEnd else { return "00:00" }
+        let totalSeconds = Int(max(0, end.timeIntervalSince(start)))
+        if totalSeconds >= 86_400 { return "00d 00:00:00" }
+        if totalSeconds >= 3_600 { return "00:00:00" }
+        return "00:00"
     }
 
     private var activeSessionTotalLabel: String {
@@ -337,9 +365,9 @@ struct FocusSessionView: View {
         let mins = (seconds % 3_600) / 60
         let secs = seconds % 60
         if hours > 0 {
-            return "\(hours)h \(mins)m"
+            return String(format: "%dh %02dm", hours, mins)
         }
-        return "\(mins)m \(secs)s"
+        return String(format: "%dm %02ds", mins, secs)
     }
 
     private func sessionClockText(seconds: Int) -> String {

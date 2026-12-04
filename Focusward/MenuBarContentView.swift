@@ -110,80 +110,84 @@ struct MenuBarContentView: View {
     // MARK: - Block Session Section
 
     private var sessionSection: some View {
-        TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-            let remaining = model.isSessionActive
-                ? model.sessionSecondsLeft(at: context.date)
-                : model.selectedDurationMinutes * 60
-            let progress = model.isSessionActive
-                ? (model.sessionProgress(at: context.date) ?? 0)
-                : 0
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("BLOCK SESSION")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("BLOCK SESSION")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(0.6)
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
+                Spacer()
 
-                    Spacer()
+                Text("\(countText(model.domains.count, singular: "website")) \(model.isSessionActive ? "blocked" : "queued")")
+                    .font(StillnessFont.bodySm.monospacedDigit())
+                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+            }
 
-                    Text("\(countText(model.domains.count, singular: "website")) \(model.isSessionActive ? "blocked" : "queued")")
-                        .font(StillnessFont.bodySm.monospacedDigit())
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
-                }
+            HStack(alignment: .center, spacing: 10) {
+                // Only the countdown text ticks; the Hold/Start button stays static and never shifts.
+                TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
+                    let remaining = model.isSessionActive
+                        ? model.sessionSecondsLeft(at: context.date)
+                        : model.selectedDurationMinutes * 60
 
-                HStack(alignment: .center, spacing: 10) {
                     Text(countdownText(seconds: remaining))
                         .font(StillnessFont.monoHeadline)
                         .foregroundStyle(StillnessColor.onSurface)
                         .lineLimit(1)
-
-                    Spacer(minLength: 6)
-
-                    if model.isSessionActive {
-                        StillnessHoldButton(
-                            idleTitle: "Hold \(model.unlockFrictionDelay.label)",
-                            holdingTitle: { "\($0)s…" },
-                            duration: model.unlockFrictionDelay.seconds,
-                            compact: true,
-                            onAbort: { model.recordFrictionSave() },
-                            onComplete: {
-                                withAnimation(.easeOut(duration: 0.15)) {
-                                    model.endSessionEarly()
-                                }
-                            }
-                        )
-                    } else {
-                        Button {
-                            withAnimation(.easeOut(duration: 0.15)) {
-                                model.startSession()
-                            }
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text(compactStartLabel)
-                                    .font(StillnessFont.labelMd.monospacedDigit())
-                            }
-                            .foregroundStyle(StillnessColor.onPrimary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(
-                                RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
-                                    .fill(StillnessColor.primary)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!model.canStartSession)
-                        .opacity(model.canStartSession ? 1 : 0.4)
-                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
+                if model.isSessionActive {
+                    StillnessHoldButton(
+                        idleTitle: "Hold \(model.unlockFrictionDelay.label)",
+                        holdingTitle: { "\($0)s…" },
+                        duration: model.unlockFrictionDelay.seconds,
+                        compact: true,
+                        onAbort: { model.recordFrictionSave() },
+                        onComplete: {
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                model.endSessionEarly()
+                            }
+                        }
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                } else {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            model.startSession()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(compactStartLabel)
+                                .font(StillnessFont.labelMd.monospacedDigit())
+                        }
+                        .foregroundStyle(StillnessColor.onPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
+                                .fill(StillnessColor.primary)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .disabled(!model.canStartSession)
+                    .opacity(model.canStartSession ? 1 : 0.4)
+                }
+            }
+
+            TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
+                let progress = model.isSessionActive
+                    ? (model.sessionProgress(at: context.date) ?? 0)
+                    : 0
                 StillnessProgressBar(progress: progress, fill: StillnessColor.accent, height: 6)
                     .opacity(model.isSessionActive ? 1 : 0.4)
             }
-            .padding(14)
         }
+        .padding(14)
     }
 
     // MARK: - Daily Limits Quick Toggle + Top Sites

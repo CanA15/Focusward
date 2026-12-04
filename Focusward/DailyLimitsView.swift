@@ -432,6 +432,7 @@ private struct DailyLimitRow: View {
                     .toggleStyle(StillnessToggleStyle())
                     .disabled(isMasterActive)
             }
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 8)
