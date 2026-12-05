@@ -261,7 +261,7 @@ private struct PopoverSiteRow: View {
 
             if !isEffectivelyActive {
                 Text(masterActive ? "Paused" : "Off")
-                    .foregroundStyle(StillnessColor.ink3)
+                    .foregroundStyle(StillnessColor.ink2)
             } else if let activeBreak = site.activeBreak {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(countdownText(seconds: activeBreak.secondsLeft(at: context.date)))

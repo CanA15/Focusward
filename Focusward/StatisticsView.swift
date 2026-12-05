@@ -55,9 +55,9 @@ struct StatisticsView: View {
             )
 
             MetricGroup(
-                title: "Let go early",
+                title: "Stayed blocked",
                 value: "\(summary.frictionSaves)",
-                detail: "Holds you released",
+                detail: "Started to unblock, then didn't",
                 highlightsDetail: false
             )
         }
@@ -111,7 +111,7 @@ struct StatisticsView: View {
                 .frame(height: 24)
 
                 GeometryReader { proxy in
-                    let labelSpace: CGFloat = isDense ? 0 : 40
+                    let labelSpace: CGFloat = isDense ? 20 : 40
                     let barAreaHeight = max(40, proxy.size.height - labelSpace)
                     HStack(alignment: .bottom, spacing: isDense ? 3 : 10) {
                         ForEach(summary.bars) { bar in
@@ -139,14 +139,17 @@ struct StatisticsView: View {
                                 .frame(maxWidth: 34)
                                 .frame(height: barHeight)
 
-                                if !isDense {
-                                    Text(bar.showsAxisLabel ? bar.axisLabel : " ")
-                                        .font(StillnessFont.micro)
-                                        .foregroundStyle(StillnessColor.ink2)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                        .opacity(bar.showsAxisLabel ? 1 : 0)
-                                }
+                                // Labels overlay a fixed-height slot so a wide date never widens a thin 30-day bar.
+                                Color.clear
+                                    .frame(height: 14)
+                                    .overlay {
+                                        Text(bar.showsAxisLabel ? bar.axisLabel : " ")
+                                            .font(StillnessFont.micro)
+                                            .foregroundStyle(StillnessColor.ink2)
+                                            .lineLimit(1)
+                                            .fixedSize()
+                                            .opacity(bar.showsAxisLabel ? 1 : 0)
+                                    }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .help("\(bar.tooltipLabel): \(bar.valueLabel)")

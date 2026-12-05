@@ -174,6 +174,7 @@ private struct DailyLimitRow: View {
     let onTakeBreak: () -> Void
     let onRemove: () -> Void
     @State private var isHovered = false
+    @FocusState private var isRemoveFocused: Bool
 
     private var isMasterActive: Bool { model.dailyLimits.isActive }
     private var isEffectivelyActive: Bool { isMasterActive && site.isEnabled }
@@ -237,9 +238,10 @@ private struct DailyLimitRow: View {
 
             if !isMasterActive {
                 StillnessIconButton(symbol: "xmark", accessibilityLabel: "Remove \(site.domain)", action: onRemove)
-                    .opacity(isHovered ? 1 : 0)
+                    .focused($isRemoveFocused)
+                    .opacity(isHovered || isRemoveFocused ? 1 : 0)
                     .allowsHitTesting(isHovered)
-                    .animation(.easeOut(duration: 0.12), value: isHovered)
+                    .animation(.easeOut(duration: 0.12), value: isHovered || isRemoveFocused)
                     .transition(.opacity)
 
                 Toggle("Limit \(site.domain)", isOn: siteToggleBinding)
@@ -473,13 +475,14 @@ private struct BreakRequestSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .controlSize(.large)
 
-                StillnessButton(
-                    title: "Continue",
-                    kind: .primary,
-                    isEnabled: selectedBreakMinutes > 0 && !model.isBlockedBySession(domain)
-                ) {
+                Button("Continue") {
                     step = .hold
                 }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedBreakMinutes == 0 || model.isBlockedBySession(domain))
+                .keyboardShortcut(.defaultAction)
+                .controlSize(.large)
+                .tint(StillnessColor.accent)
             }
             .padding(.top, 4)
         }

@@ -63,7 +63,6 @@ enum StillnessFont {
     static let pageTitle = Font.system(size: 22, weight: .bold)
     static let sheetTitle = Font.system(size: 15, weight: .semibold)
     static let clock = Font.system(size: 56, weight: .light).monospacedDigit()
-    static let clockMedium = Font.system(size: 30, weight: .regular).monospacedDigit()
     static let clockSmall = Font.system(size: 28, weight: .regular).monospacedDigit()
     static let metric = Font.system(size: 28, weight: .semibold).monospacedDigit()
     static let body = Font.system(size: 13, weight: .regular).monospacedDigit()
@@ -753,8 +752,29 @@ struct StillnessHoldButton: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(idleTitle)
-        .accessibilityHint("Press and hold continuously for \(totalSeconds) seconds.")
+        .accessibilityValue(tracker.isHolding ? "\(secondsLeft) seconds left" : "")
+        .accessibilityHint(
+            tracker.isHolding
+                ? "Activate again to stop."
+                : "Starts a \(totalSeconds)-second hold. Activate again to stop before it finishes."
+        )
         .accessibilityAddTraits(.isButton)
+        // VoiceOver can't press and hold, so activating starts the same timed hold and activating again stops it.
+        // The full wait still applies; this is an alternative input, not a shortcut.
+        .accessibilityAction {
+            toggleAccessibilityHold()
+        }
+        .accessibilityAction(named: tracker.isHolding ? "Stop holding" : "Start holding") {
+            toggleAccessibilityHold()
+        }
+    }
+
+    private func toggleAccessibilityHold() {
+        if tracker.isHolding {
+            cancelHold()
+        } else {
+            beginHold()
+        }
     }
 
     private func pressFraction(at date: Date) -> Double {

@@ -109,7 +109,7 @@ struct FocusSessionView: View {
     private var heroSubtitle: some View {
         Group {
             if model.isSessionActive, let end = model.sessionEnd {
-                Text("Until \(untilText(for: end)) · \(countText(model.domains.count, singular: "website")) blocked")
+                Text("Until \(untilText(for: end))")
             } else if model.domains.isEmpty {
                 Text("Turn on at least one website to start")
             } else {
@@ -203,9 +203,7 @@ struct FocusSessionView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10, weight: .semibold))
-                    if let end = model.sessionEnd {
-                        Text("Block list is locked until \(untilText(for: end))")
-                    }
+                    Text("Block list is locked")
                 }
                 .font(StillnessFont.caption)
                 .foregroundStyle(StillnessColor.ink2)
@@ -442,6 +440,7 @@ private struct EditableSessionSiteRow: View {
     let onRemove: () -> Void
 
     @State private var isHovered = false
+    @FocusState private var isRemoveFocused: Bool
 
     private var toggleBinding: Binding<Bool> {
         Binding(
@@ -465,9 +464,10 @@ private struct EditableSessionSiteRow: View {
             Spacer(minLength: 8)
 
             StillnessIconButton(symbol: "xmark", accessibilityLabel: "Remove \(site.domain)", action: onRemove)
-                .opacity(isHovered ? 1 : 0)
+                .focused($isRemoveFocused)
+                .opacity(isHovered || isRemoveFocused ? 1 : 0)
                 .allowsHitTesting(isHovered)
-                .animation(.easeOut(duration: 0.12), value: isHovered)
+                .animation(.easeOut(duration: 0.12), value: isHovered || isRemoveFocused)
 
             Toggle("Block \(site.domain)", isOn: toggleBinding)
                 .stillnessSwitch()
@@ -560,7 +560,7 @@ private struct CustomDurationModal: View {
 
             HStack(spacing: 12) {
                 durationStepperColumn(
-                    title: "HOURS",
+                    title: "Hours",
                     value: hours,
                     canDecrease: hours > 0,
                     canIncrease: hours < 12,
@@ -572,7 +572,7 @@ private struct CustomDurationModal: View {
                 )
 
                 durationStepperColumn(
-                    title: "MINUTES",
+                    title: "Minutes",
                     value: minutes,
                     canDecrease: minutes > 0,
                     canIncrease: hours < 12 && minutes < 55,
@@ -605,6 +605,7 @@ private struct CustomDurationModal: View {
                     onApply(hours, minutes)
                     dismiss()
                 }
+                .buttonStyle(.borderedProminent)
                 .disabled(totalMinutes == 0)
                 .keyboardShortcut(.defaultAction)
                 .controlSize(.large)
@@ -633,7 +634,7 @@ private struct CustomDurationModal: View {
             HStack(spacing: 10) {
                 stepperButton(symbol: "minus", label: "Decrease \(title.lowercased())", isEnabled: canDecrease, action: onDecrease)
                 Text("\(value)")
-                    .font(StillnessFont.clockMedium)
+                    .font(StillnessFont.clockSmall)
                     .foregroundStyle(StillnessColor.ink)
                     .contentTransition(.numericText(value: Double(value)))
                     .frame(minWidth: 44)
