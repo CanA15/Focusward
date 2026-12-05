@@ -2,11 +2,7 @@ import XCTest
 @testable import Focusward
 
 final class DailyLimitsTests: XCTestCase {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone.gmt
-        return calendar
-    }
+    private var calendar: Calendar { gmtCalendar }
 
     func testBlocksEveryListedSiteOnlyWhileActive() throws {
         let start = try date(2026, 8, 27, 10, 0)
@@ -39,28 +35,6 @@ final class DailyLimitsTests: XCTestCase {
         XCTAssertEqual(site.usedSeconds, 10 * 60)
         XCTAssertEqual(site.remainingSeconds, 20 * 60)
         XCTAssertEqual(site.breakCount, 1)
-    }
-
-    func testListsOnlyTheSitesOnBreak() throws {
-        let start = try date(2026, 8, 27, 10, 0)
-        var limits = try limits(
-            sites: ["example.com": 30, "reddit.com": 30, "youtube.com": 30],
-            at: start
-        )
-
-        XCTAssertTrue(limits.sitesOnBreak.isEmpty)
-
-        XCTAssertTrue(limits.startBreak(for: "youtube.com", minutes: 15, at: start, calendar: calendar))
-        XCTAssertTrue(
-            limits.startBreak(
-                for: "reddit.com",
-                minutes: 5,
-                at: start.addingTimeInterval(60),
-                calendar: calendar
-            )
-        )
-
-        XCTAssertEqual(limits.sitesOnBreak.map(\.domain), ["reddit.com", "youtube.com"])
     }
 
     func testReportsTheWholeSecondsLeftInABreak() throws {
@@ -298,7 +272,6 @@ final class DailyLimitsTests: XCTestCase {
 
         XCTAssertTrue(limits.setSiteEnabled(false, for: "reddit.com"))
         XCTAssertEqual(limits.enabledSites.map(\.domain), ["youtube.com"])
-        XCTAssertEqual(limits.totalAllowanceMinutes, 30)
 
         limits.setActive(true, at: start, calendar: calendar)
         XCTAssertNotNil(limits.blockingSite(for: "youtube.com"))
@@ -354,24 +327,8 @@ final class DailyLimitsTests: XCTestCase {
         return limits
     }
 
-    private func date(
-        _ year: Int,
-        _ month: Int,
-        _ day: Int,
-        _ hour: Int,
-        _ minute: Int
-    ) throws -> Date {
-        try XCTUnwrap(
-            calendar.date(
-                from: DateComponents(
-                    year: year,
-                    month: month,
-                    day: day,
-                    hour: hour,
-                    minute: minute
-                )
-            )
-        )
+    private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+        try gmtDate(year, month, day, hour, minute)
     }
 }
 

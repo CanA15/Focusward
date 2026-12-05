@@ -6,16 +6,12 @@ struct DailyLimitsView: View {
     @State private var newSiteText = ""
     @State private var confirmation: DailyConfirmation?
 
-    init() {}
-
     private var activeBinding: Binding<Bool> {
         Binding(
             get: { model.dailyLimits.isActive },
             set: { active in
                 if active {
-                    withAnimation(stateAnimation) {
-                        model.setDailyLimitsActive(true)
-                    }
+                    withAnimation(stateAnimation) { model.setDailyLimitsActive(true) }
                 } else {
                     confirmation = .turnOff
                 }
@@ -27,18 +23,10 @@ struct DailyLimitsView: View {
         reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.2)
     }
 
-    private var canAddSite: Bool {
-        !model.dailyLimits.isActive && DomainMatcher.normalizeRule(newSiteText) != nil
-    }
-
     private var noticeMessage: String? {
         let message = model.dailyLimitsMessage
         let routinePrefixes = ["Added ", "Updated ", "Removed ", "Enabled ", "Paused ", "Blocked "]
-        let routineExact: Set<String> = [
-            "Inactive",
-            "Browser monitoring active",
-            "Starting browser monitoring…",
-        ]
+        let routineExact: Set<String> = ["Inactive", "Browser monitoring active", "Starting browser monitoring…"]
         if routineExact.contains(message) || routinePrefixes.contains(where: { message.hasPrefix($0) }) {
             return nil
         }
@@ -73,7 +61,6 @@ struct DailyLimitsView: View {
             }
 
             limitsGroup
-
             StillnessCaption(text: noticeMessage ?? footerCaption, isWarning: noticeMessage != nil)
         }
         .animation(stateAnimation, value: model.dailyLimits.isActive)
@@ -86,9 +73,7 @@ struct DailyLimitsView: View {
                     holdDuration: model.unlockFrictionDelay.seconds,
                     onAbort: { model.recordFrictionSave() },
                     onConfirm: {
-                        withAnimation(stateAnimation) {
-                            model.setDailyLimitsActive(false)
-                        }
+                        withAnimation(stateAnimation) { model.setDailyLimitsActive(false) }
                     }
                 )
             }
@@ -101,8 +86,6 @@ struct DailyLimitsView: View {
         }
     }
 
-    // MARK: - List
-
     private var limitsGroup: some View {
         StillnessGroup {
             VStack(spacing: 0) {
@@ -114,54 +97,31 @@ struct DailyLimitsView: View {
                             model.removeDailyLimit(for: site.domain)
                         }
                     }
-                    .overlay(alignment: .top) {
-                        if index > 0 {
-                            StillnessDivider(leadingInset: 53)
-                                .padding(.trailing, 14)
-                        }
-                    }
-                    .transition(rowTransition)
+                    .stillnessRowDivider(index > 0)
+                    .transition(StillnessMotion.rowTransition(reduceMotion: reduceMotion))
                 }
 
                 if !model.dailyLimits.isActive {
                     StillnessAddSiteRow(
                         text: $newSiteText,
                         placeholder: "Add a website, like instagram.com",
-                        canSubmit: canAddSite
+                        canSubmit: DomainMatcher.normalizeRule(newSiteText) != nil
                     ) {
                         addSite()
                     }
-                    .overlay(alignment: .top) {
-                        if !model.dailyLimits.sites.isEmpty {
-                            StillnessDivider(leadingInset: 53)
-                                .padding(.trailing, 14)
-                        }
-                    }
+                    .stillnessRowDivider(!model.dailyLimits.sites.isEmpty)
                     .transition(.opacity)
                 }
             }
         }
     }
 
-    private var rowTransition: AnyTransition {
-        reduceMotion
-            ? .opacity
-            : .asymmetric(
-                insertion: .opacity.combined(with: .scale(scale: 0.98, anchor: .top)),
-                removal: .opacity
-            )
-    }
-
     private func addSite() {
-        guard !model.dailyLimits.isActive else { return }
-        model.dailyDraftDomain = newSiteText
-        let beforeCount = model.dailyLimits.sites.count
+        var added = false
         withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.22)) {
-            model.addDailyDraftSite()
+            added = model.addDailySite(newSiteText)
         }
-        if model.dailyLimits.sites.count > beforeCount {
-            newSiteText = ""
-        }
+        if added { newSiteText = "" }
     }
 }
 
@@ -174,54 +134,26 @@ private struct DailyLimitRow: View {
     let onTakeBreak: () -> Void
     let onRemove: () -> Void
     @State private var isHovered = false
-    @FocusState private var isRemoveFocused: Bool
 
     private var isMasterActive: Bool { model.dailyLimits.isActive }
     private var isEffectivelyActive: Bool { isMasterActive && site.isEnabled }
     private var isReached: Bool { isEffectivelyActive && site.isReached }
     private var isOnBreak: Bool { site.activeBreak != nil }
+    private var swapTransition: AnyTransition { StillnessMotion.swapTransition(reduceMotion: reduceMotion) }
 
     private var usedRatio: Double {
-        if site.allowanceMinutes == 0 {
-            return isEffectivelyActive ? 1.0 : 0.0
-        }
+        if site.allowanceMinutes == 0 { return isEffectivelyActive ? 1.0 : 0.0 }
         return min(max(site.usedSeconds / site.allowanceSeconds, 0), 1)
     }
 
     private var barFill: Color {
-        if isOnBreak && isEffectivelyActive {
-            return StillnessColor.accent
-        }
-        if isReached {
-            return StillnessColor.red
-        }
-        return StillnessColor.ink3
-    }
-
-    private var swapTransition: AnyTransition {
-        reduceMotion ? .opacity : AnyTransition(.blurReplace)
-    }
-
-    private var siteToggleBinding: Binding<Bool> {
-        Binding(
-            get: { site.isEnabled },
-            set: { enabled in
-                model.setDailySiteEnabled(enabled, for: site.domain)
-            }
-        )
+        if isOnBreak && isEffectivelyActive { return StillnessColor.accent }
+        return isReached ? StillnessColor.red : StillnessColor.ink3
     }
 
     var body: some View {
         HStack(spacing: 11) {
-            MonogramTile(domain: site.domain, isDimmed: !site.isEnabled)
-
-            Text(site.domain)
-                .font(StillnessFont.bodyMedium)
-                .foregroundStyle(StillnessColor.ink)
-                .opacity(site.isEnabled ? 1 : 0.45)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
+            StillnessDomainLabel(domain: site.domain, isDimmed: !site.isEnabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 5) {
@@ -237,16 +169,15 @@ private struct DailyLimitRow: View {
                 .frame(width: 112, alignment: .trailing)
 
             if !isMasterActive {
-                StillnessIconButton(symbol: "xmark", accessibilityLabel: "Remove \(site.domain)", action: onRemove)
-                    .focused($isRemoveFocused)
-                    .opacity(isHovered || isRemoveFocused ? 1 : 0)
-                    .allowsHitTesting(isHovered)
-                    .animation(.easeOut(duration: 0.12), value: isHovered || isRemoveFocused)
+                StillnessHoverRemoveButton(domain: site.domain, isRowHovered: isHovered, action: onRemove)
                     .transition(.opacity)
 
-                Toggle("Limit \(site.domain)", isOn: siteToggleBinding)
-                    .stillnessSwitch()
-                    .transition(.opacity)
+                Toggle(
+                    "Limit \(site.domain)",
+                    isOn: Binding(get: { site.isEnabled }, set: { model.setDailySiteEnabled($0, for: site.domain) })
+                )
+                .stillnessSwitch()
+                .transition(.opacity)
             }
         }
         .animation(reduceMotion ? nil : StillnessMotion.easeOut(0.2), value: isOnBreak)
@@ -268,38 +199,28 @@ private struct DailyLimitRow: View {
         if !site.isEnabled { return "paused" }
         if isOnBreak { return "break" }
         if model.isBlockedBySession(site.domain) { return "session" }
-        if isReached { return "reached" }
-        return "left"
+        return isReached ? "reached" : "left"
     }
 
     @ViewBuilder
     private var statusReadout: some View {
-        if !isMasterActive {
-            Text("\(min(site.usedMinutes, site.allowanceMinutes)) of \(site.allowanceMinutes)m used")
-                .font(StillnessFont.caption)
-                .foregroundStyle(StillnessColor.ink2)
-        } else if !site.isEnabled {
-            Text("Paused")
-                .font(StillnessFont.caption)
-                .foregroundStyle(StillnessColor.ink2)
-        } else if let activeBreak = site.activeBreak {
+        if isEffectivelyActive, let activeBreak = site.activeBreak {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text("On break · \(countdownText(seconds: activeBreak.secondsLeft(at: context.date)))")
                     .font(StillnessFont.captionSemibold)
                     .foregroundStyle(StillnessColor.accent)
             }
-        } else if model.isBlockedBySession(site.domain) {
-            Text("Blocked by session")
-                .font(StillnessFont.caption)
-                .foregroundStyle(StillnessColor.ink2)
-        } else if isReached {
-            Text("Used up today")
-                .font(StillnessFont.captionMedium)
-                .foregroundStyle(StillnessColor.red)
         } else {
-            Text("\(site.remainingMinutes)m left")
-                .font(StillnessFont.caption)
-                .foregroundStyle(StillnessColor.ink2)
+            let status: (text: String, font: Font, color: Color) = {
+                if !isMasterActive {
+                    return ("\(min(site.usedMinutes, site.allowanceMinutes)) of \(site.allowanceMinutes)m used", StillnessFont.caption, StillnessColor.ink2)
+                }
+                if !site.isEnabled { return ("Paused", StillnessFont.caption, StillnessColor.ink2) }
+                if model.isBlockedBySession(site.domain) { return ("Blocked by session", StillnessFont.caption, StillnessColor.ink2) }
+                if isReached { return ("Used up today", StillnessFont.captionMedium, StillnessColor.red) }
+                return ("\(site.remainingMinutes)m left", StillnessFont.caption, StillnessColor.ink2)
+            }()
+            Text(status.text).font(status.font).foregroundStyle(status.color)
         }
     }
 
@@ -357,24 +278,14 @@ private struct TurnOffDailyLimitsSheet: View {
     let onAbort: () -> Void
     let onConfirm: () -> Void
 
-    private var seconds: Int { max(1, Int(holdDuration.rounded())) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Turn off Daily Limits?")
-                    .font(StillnessFont.sheetTitle)
-                    .foregroundStyle(StillnessColor.ink)
-                Text("Every listed website opens with no limit until you turn them back on. A break in progress ends.")
-                    .font(StillnessFont.body)
-                    .foregroundStyle(StillnessColor.ink2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
+        StillnessSheet(
+            title: "Turn off Daily Limits?",
+            subtitle: "Every listed website opens with no limit until you turn them back on. A break in progress ends."
+        ) {
             HStack(spacing: 8) {
                 StillnessHoldButton(
-                    idleTitle: "Hold \(seconds) s to turn off",
-                    holdingTitle: { "Keep holding · \($0) s" },
+                    idleTitle: "Hold \(max(1, Int(holdDuration.rounded()))) s to turn off",
                     duration: holdDuration,
                     onAbort: onAbort,
                     onComplete: {
@@ -385,24 +296,16 @@ private struct TurnOffDailyLimitsSheet: View {
 
                 Spacer()
 
-                Button("Keep Limits On", role: .cancel) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                .controlSize(.large)
+                Button("Keep Limits On", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .controlSize(.large)
             }
         }
-        .padding(20)
-        .frame(width: 400)
-        .background(StillnessColor.window)
     }
 }
 
 private struct BreakRequestSheet: View {
-    private enum Step {
-        case length
-        case hold
-    }
+    private enum Step { case length, hold }
 
     @Environment(FocuswardModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -411,44 +314,25 @@ private struct BreakRequestSheet: View {
     @State private var breakMinutes: Int?
     @State private var failure: String?
 
-    private var site: DailyLimitSite? {
-        model.dailyLimits.site(for: domain)
-    }
-
-    private var breakLengthOptions: [Int] {
-        site?.breakLengthOptions ?? []
-    }
+    private var site: DailyLimitSite? { model.dailyLimits.site(for: domain) }
+    private var breakLengthOptions: [Int] { site?.breakLengthOptions ?? [] }
 
     private var selectedBreakMinutes: Int {
-        if let breakMinutes, breakLengthOptions.contains(breakMinutes) {
-            return breakMinutes
-        }
+        if let breakMinutes, breakLengthOptions.contains(breakMinutes) { return breakMinutes }
         return site?.defaultBreakMinutes ?? 0
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Take a break on \(domain)")
-                    .font(StillnessFont.sheetTitle)
-                    .foregroundStyle(StillnessColor.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text("\(site?.remainingMinutes ?? 0)m left today")
-                    .font(StillnessFont.body)
-                    .foregroundStyle(StillnessColor.ink2)
-            }
-
+        StillnessSheet(
+            title: "Take a break on \(domain)",
+            subtitle: "\(site?.remainingMinutes ?? 0)m left today",
+            truncateTitle: true
+        ) {
             switch step {
-            case .length:
-                lengthStep
-            case .hold:
-                holdStep
+            case .length: lengthStep
+            case .hold: holdStep
             }
         }
-        .padding(20)
-        .frame(width: 400)
-        .background(StillnessColor.window)
     }
 
     private var lengthStep: some View {
@@ -456,16 +340,11 @@ private struct BreakRequestSheet: View {
             StillnessSegmentedControl(
                 options: breakLengthOptions,
                 selection: selectedBreakMinutes,
-                label: { minutes in
-                    minutes == breakLengthOptions.last ? "All \(minutes)m" : "\(minutes)m"
-                },
+                label: { $0 == breakLengthOptions.last ? "All \($0)m" : "\($0)m" },
                 fillsWidth: true
-            ) { chosen in
-                breakMinutes = chosen
-            }
+            ) { breakMinutes = $0 }
 
-            let leftAfter = site?.remainingMinutes(afterBreakOf: selectedBreakMinutes) ?? 0
-            Text("\(leftAfter)m will be left after this break.")
+            Text("\(site?.remainingMinutes(afterBreakOf: selectedBreakMinutes) ?? 0)m will be left after this break.")
                 .font(StillnessFont.caption)
                 .foregroundStyle(StillnessColor.ink2)
 
@@ -475,14 +354,12 @@ private struct BreakRequestSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .controlSize(.large)
 
-                Button("Continue") {
-                    step = .hold
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(selectedBreakMinutes == 0 || model.isBlockedBySession(domain))
-                .keyboardShortcut(.defaultAction)
-                .controlSize(.large)
-                .tint(StillnessColor.accent)
+                Button("Continue") { step = .hold }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selectedBreakMinutes == 0 || model.isBlockedBySession(domain))
+                    .keyboardShortcut(.defaultAction)
+                    .controlSize(.large)
+                    .tint(StillnessColor.accent)
             }
             .padding(.top, 4)
         }
@@ -500,7 +377,6 @@ private struct BreakRequestSheet: View {
             HStack(spacing: 8) {
                 StillnessHoldButton(
                     idleTitle: "Hold 5 s to start break",
-                    holdingTitle: { "Keep holding · \($0) s" },
                     duration: 5,
                     onAbort: { model.recordFrictionSave() },
                     onComplete: startBreak

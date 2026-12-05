@@ -12,18 +12,12 @@ struct FocusSessionView: View {
     @State private var isShowingSaveNote = false
     @State private var saveNoteToken = 0
 
-    init() {}
-
-    private var canAddSite: Bool {
-        DomainMatcher.normalizeRule(newSiteText) != nil
-    }
-
     private var stateAnimation: Animation {
         reduceMotion ? StillnessMotion.fade : StillnessMotion.state
     }
 
     private var swapTransition: AnyTransition {
-        reduceMotion ? .opacity : AnyTransition(.blurReplace)
+        StillnessMotion.swapTransition(reduceMotion: reduceMotion)
     }
 
     var body: some View {
@@ -34,7 +28,6 @@ struct FocusSessionView: View {
             )
 
             heroGroup
-
             websitesSection
 
             if !model.isSessionActive {
@@ -45,19 +38,14 @@ struct FocusSessionView: View {
         // Idle and active share one layout: the clock stays put and only the controls around it swap.
         .animation(stateAnimation, value: model.isSessionActive)
         .sheet(isPresented: $isShowingCustomDuration) {
-            CustomDurationModal(
-                initialMinutes: model.selectedDurationMinutes,
-                onApply: { hours, minutes in
-                    withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.26)) {
-                        model.setCustomDuration(hours: hours, minutes: minutes)
-                    }
+            CustomDurationModal(initialMinutes: model.selectedDurationMinutes) { hours, minutes in
+                withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.26)) {
+                    model.setCustomDuration(hours: hours, minutes: minutes)
                 }
-            )
+            }
         }
         .onChange(of: model.sessionStart, initial: true) { _, start in
-            if let start {
-                lastSessionStart = start
-            }
+            if let start { lastSessionStart = start }
         }
         .onChange(of: model.sessionEnd) { oldEnd, newEnd in
             showCompletionIfFinished(oldEnd: oldEnd, newEnd: newEnd)
@@ -80,7 +68,6 @@ struct FocusSessionView: View {
                 }
 
                 heroMiddleRow
-
                 heroFooter
             }
             .padding(.horizontal, 20)
@@ -128,15 +115,12 @@ struct FocusSessionView: View {
             if model.isSessionActive {
                 StillnessHoldButton(
                     idleTitle: "Hold \(model.unlockFrictionDelay.rawValue) s to end early",
-                    holdingTitle: { "Keep holding · \($0) s" },
                     duration: model.unlockFrictionDelay.seconds,
                     onAbort: {
                         model.recordFrictionSave()
                         flashSaveNote()
                     },
-                    onComplete: {
-                        model.endSessionEarly()
-                    }
+                    onComplete: { model.endSessionEarly() }
                 )
                 .fixedSize()
                 .transition(swapTransition)
@@ -181,16 +165,14 @@ struct FocusSessionView: View {
             .transition(swapTransition)
         } else {
             StillnessSegmentedControl(
-                options: durationOptions,
+                options: FocusDuration.presets.map(DurationOption.preset) + [.custom],
                 selection: model.durationOption,
                 label: durationLabel,
                 fillsWidth: true
             ) { option in
                 switch option {
-                case .preset(let minutes):
-                    model.selectDuration(.preset(minutes))
-                case .custom:
-                    isShowingCustomDuration = true
+                case .preset(let minutes): model.selectDuration(.preset(minutes))
+                case .custom: isShowingCustomDuration = true
                 }
             }
             .transition(swapTransition)
@@ -232,21 +214,15 @@ struct FocusSessionView: View {
                     label: { "\($0.rawValue) s" },
                     compact: true,
                     isEnabled: !model.isProtectionActive
-                ) { delay in
-                    model.setUnlockFrictionDelay(delay)
+                ) {
+                    model.setUnlockFrictionDelay($0)
                 }
                 .transition(swapTransition)
             }
         }
         .frame(minHeight: 22)
         .padding(.top, 12)
-        .overlay(alignment: .top) {
-            StillnessDivider()
-        }
-    }
-
-    private var durationOptions: [DurationOption] {
-        FocusDuration.presets.map { DurationOption.preset($0) } + [.custom]
+        .overlay(alignment: .top) { StillnessDivider() }
     }
 
     private func durationLabel(_ option: DurationOption) -> String {
@@ -278,46 +254,29 @@ struct FocusSessionView: View {
             StillnessGroup {
                 VStack(spacing: 0) {
                     ForEach(Array(model.sessionSites.enumerated()), id: \.element.id) { index, site in
-                        Group {
-                            if model.isSessionActive {
-                                LockedSessionSiteRow(site: site)
-                            } else {
-                                EditableSessionSiteRow(
-                                    site: site,
-                                    onToggle: { isBlocked in
-                                        model.setSessionSiteBlocked(site.domain, isBlocked: isBlocked)
-                                    },
-                                    onRemove: {
-                                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
-                                            model.removeDomain(site.domain)
-                                        }
-                                    }
-                                )
+                        SessionSiteRow(
+                            site: site,
+                            isLocked: model.isSessionActive,
+                            onToggle: { model.setSessionSiteBlocked(site.domain, isBlocked: $0) },
+                            onRemove: {
+                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                                    model.removeDomain(site.domain)
+                                }
                             }
-                        }
-                        .overlay(alignment: .top) {
-                            if index > 0 {
-                                StillnessDivider(leadingInset: 53)
-                                    .padding(.trailing, 14)
-                            }
-                        }
-                        .transition(rowTransition)
+                        )
+                        .stillnessRowDivider(index > 0)
+                        .transition(StillnessMotion.rowTransition(reduceMotion: reduceMotion))
                     }
 
                     if !model.isSessionActive {
                         StillnessAddSiteRow(
                             text: $newSiteText,
                             placeholder: "Add a website, like tiktok.com",
-                            canSubmit: canAddSite
+                            canSubmit: DomainMatcher.normalizeRule(newSiteText) != nil
                         ) {
                             addSite()
                         }
-                        .overlay(alignment: .top) {
-                            if !model.sessionSites.isEmpty {
-                                StillnessDivider(leadingInset: 53)
-                                    .padding(.trailing, 14)
-                            }
-                        }
+                        .stillnessRowDivider(!model.sessionSites.isEmpty)
                         .transition(.opacity)
                     }
                 }
@@ -325,23 +284,12 @@ struct FocusSessionView: View {
         }
     }
 
-    private var rowTransition: AnyTransition {
-        reduceMotion
-            ? .opacity
-            : .asymmetric(
-                insertion: .opacity.combined(with: .scale(scale: 0.98, anchor: .top)),
-                removal: .opacity
-            )
-    }
-
     private func addSite() {
         var added = false
         withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.22)) {
             added = model.addSessionSite(newSiteText)
         }
-        if added {
-            newSiteText = ""
-        }
+        if added { newSiteText = "" }
     }
 
     // MARK: - Feedback
@@ -349,35 +297,26 @@ struct FocusSessionView: View {
     private func flashSaveNote() {
         saveNoteToken += 1
         let token = saveNoteToken
-        withAnimation(StillnessMotion.easeOut(0.2)) {
-            isShowingSaveNote = true
-        }
+        withAnimation(StillnessMotion.easeOut(0.2)) { isShowingSaveNote = true }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2.4))
             guard token == saveNoteToken else { return }
-            withAnimation(.easeOut(duration: 0.3)) {
-                isShowingSaveNote = false
-            }
+            withAnimation(.easeOut(duration: 0.3)) { isShowingSaveNote = false }
         }
     }
 
     /// A session that runs out on its own gets a short "Done" moment; ending early does not.
     private func showCompletionIfFinished(oldEnd: Date?, newEnd: Date?) {
         guard let oldEnd, newEnd == nil, oldEnd <= Date().addingTimeInterval(1) else { return }
-        let start = lastSessionStart ?? oldEnd
-        let minutes = max(1, Int((oldEnd.timeIntervalSince(start) / 60).rounded()))
+        let minutes = max(1, Int((oldEnd.timeIntervalSince(lastSessionStart ?? oldEnd) / 60).rounded()))
         completionToken += 1
         let token = completionToken
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-        withAnimation(stateAnimation) {
-            completedMinutes = minutes
-        }
+        withAnimation(stateAnimation) { completedMinutes = minutes }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2.2))
             guard token == completionToken else { return }
-            withAnimation(stateAnimation) {
-                completedMinutes = nil
-            }
+            withAnimation(stateAnimation) { completedMinutes = nil }
         }
     }
 }
@@ -416,9 +355,7 @@ private struct SessionDoneBadge: View {
             if reduceMotion {
                 drawn = true
             } else {
-                withAnimation(StillnessMotion.easeOut(0.42).delay(0.15)) {
-                    drawn = true
-                }
+                withAnimation(StillnessMotion.easeOut(0.42).delay(0.15)) { drawn = true }
             }
         }
     }
@@ -434,43 +371,35 @@ private struct CheckmarkShape: Shape {
     }
 }
 
-private struct EditableSessionSiteRow: View {
+private struct SessionSiteRow: View {
     let site: SessionSite
+    let isLocked: Bool
     let onToggle: (Bool) -> Void
     let onRemove: () -> Void
-
     @State private var isHovered = false
-    @FocusState private var isRemoveFocused: Bool
-
-    private var toggleBinding: Binding<Bool> {
-        Binding(
-            get: { site.isBlocked },
-            set: { onToggle($0) }
-        )
-    }
 
     var body: some View {
         HStack(spacing: 11) {
-            MonogramTile(domain: site.domain, isDimmed: !site.isBlocked)
-
-            Text(site.domain)
-                .font(StillnessFont.bodyMedium)
-                .foregroundStyle(StillnessColor.ink)
-                .opacity(site.isBlocked ? 1 : 0.45)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .textSelection(.enabled)
+            StillnessDomainLabel(domain: site.domain, isDimmed: !site.isBlocked, selectable: !isLocked)
 
             Spacer(minLength: 8)
 
-            StillnessIconButton(symbol: "xmark", accessibilityLabel: "Remove \(site.domain)", action: onRemove)
-                .focused($isRemoveFocused)
-                .opacity(isHovered || isRemoveFocused ? 1 : 0)
-                .allowsHitTesting(isHovered)
-                .animation(.easeOut(duration: 0.12), value: isHovered || isRemoveFocused)
+            if isLocked {
+                HStack(spacing: 5) {
+                    if site.isBlocked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    Text(site.isBlocked ? "Blocked" : "Allowed")
+                }
+                .font(StillnessFont.caption)
+                .foregroundStyle(StillnessColor.ink2)
+            } else {
+                StillnessHoverRemoveButton(domain: site.domain, isRowHovered: isHovered, action: onRemove)
 
-            Toggle("Block \(site.domain)", isOn: toggleBinding)
-                .stillnessSwitch()
+                Toggle("Block \(site.domain)", isOn: Binding(get: { site.isBlocked }, set: { onToggle($0) }))
+                    .stillnessSwitch()
+            }
         }
         .animation(.easeOut(duration: 0.16), value: site.isBlocked)
         .padding(.horizontal, 14)
@@ -479,40 +408,10 @@ private struct EditableSessionSiteRow: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .contextMenu {
-            Button("Remove \(site.domain)", role: .destructive, action: onRemove)
-        }
-    }
-}
-
-private struct LockedSessionSiteRow: View {
-    let site: SessionSite
-
-    var body: some View {
-        HStack(spacing: 11) {
-            MonogramTile(domain: site.domain, isDimmed: !site.isBlocked)
-
-            Text(site.domain)
-                .font(StillnessFont.bodyMedium)
-                .foregroundStyle(StillnessColor.ink)
-                .opacity(site.isBlocked ? 1 : 0.45)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            Spacer(minLength: 8)
-
-            HStack(spacing: 5) {
-                if site.isBlocked {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                Text(site.isBlocked ? "Blocked" : "Allowed")
+            if !isLocked {
+                Button("Remove \(site.domain)", role: .destructive, action: onRemove)
             }
-            .font(StillnessFont.caption)
-            .foregroundStyle(StillnessColor.ink2)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .frame(minHeight: 46)
     }
 }
 
@@ -520,10 +419,7 @@ private struct LockedSessionSiteRow: View {
 
 private struct CustomDurationModal: View {
     private static let quickPicks: [(label: String, minutes: Int)] = [
-        ("15m", 15),
-        ("1h", 60),
-        ("3h", 180),
-        ("4h", 240),
+        ("15m", 15), ("1h", 60), ("3h", 180), ("4h", 240),
     ]
 
     @Environment(\.dismiss) private var dismiss
@@ -539,25 +435,11 @@ private struct CustomDurationModal: View {
         self.onApply = onApply
     }
 
-    private var totalMinutes: Int {
-        FocusDuration.totalMinutes(hours: hours, minutes: minutes)
-    }
-
-    private var numberAnimation: Animation? {
-        reduceMotion ? nil : StillnessMotion.easeOut(0.26)
-    }
+    private var totalMinutes: Int { FocusDuration.totalMinutes(hours: hours, minutes: minutes) }
+    private var numberAnimation: Animation? { reduceMotion ? nil : StillnessMotion.easeOut(0.26) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Custom length")
-                    .font(StillnessFont.sheetTitle)
-                    .foregroundStyle(StillnessColor.ink)
-                Text("Up to 12 hours.")
-                    .font(StillnessFont.body)
-                    .foregroundStyle(StillnessColor.ink2)
-            }
-
+        StillnessSheet(title: "Custom length", subtitle: "Up to 12 hours.", width: 380) {
             HStack(spacing: 12) {
                 durationStepperColumn(
                     title: "Hours",
@@ -594,11 +476,9 @@ private struct CustomDurationModal: View {
 
             HStack(spacing: 8) {
                 Spacer()
-                Button("Cancel", role: .cancel) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-                .controlSize(.large)
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .controlSize(.large)
 
                 Button("Set Length") {
                     guard totalMinutes > 0 else { return }
@@ -613,9 +493,6 @@ private struct CustomDurationModal: View {
             }
             .padding(.top, 4)
         }
-        .padding(20)
-        .frame(width: 380)
-        .background(StillnessColor.window)
     }
 
     private func durationStepperColumn(
@@ -648,18 +525,14 @@ private struct CustomDurationModal: View {
 
     private func stepperButton(symbol: String, label: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(numberAnimation) {
-                action()
-            }
+            withAnimation(numberAnimation) { action() }
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(StillnessColor.ink)
                 .frame(width: 26, height: 26)
                 .background(StillnessColor.window, in: Circle())
-                .overlay {
-                    Circle().strokeBorder(StillnessColor.line, lineWidth: 0.5)
-                }
+                .overlay { Circle().strokeBorder(StillnessColor.line, lineWidth: 0.5) }
                 .shadow(color: StillnessColor.shadow, radius: 1, y: 1)
                 .contentShape(Circle())
         }

@@ -144,7 +144,22 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(SessionStore(defaults: defaults).statisticsClockFormat, .defaultFormat)
     }
 
-    private func makeDefaults() throws -> UserDefaults {
+}
+
+extension XCTestCase {
+    var gmtCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone.gmt
+        return calendar
+    }
+
+    func gmtDate(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
+        try XCTUnwrap(
+            gmtCalendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
+        )
+    }
+
+    func makeDefaults() throws -> UserDefaults {
         let suiteName = "FocuswardTests.\(UUID().uuidString)"
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
         return try XCTUnwrap(UserDefaults(suiteName: suiteName))

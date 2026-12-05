@@ -12,14 +12,8 @@ enum QuitPolicy {
             .map { OSType($0) }
     )
 
-    static func decision(
-        quitReason: OSType?,
-        isSessionActive: Bool,
-        isDailyLimitsActive: Bool
-    ) -> Decision {
-        if let quitReason, systemQuitReasons.contains(quitReason) {
-            return .allow
-        }
+    static func decision(quitReason: OSType?, isSessionActive: Bool, isDailyLimitsActive: Bool) -> Decision {
+        if let quitReason, systemQuitReasons.contains(quitReason) { return .allow }
         if isSessionActive {
             return .refuse(
                 title: "A block session is active",
@@ -38,16 +32,13 @@ enum QuitPolicy {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private static let showMainWindowNotification = Notification.Name(
-        "app.focusward.local.showMainWindow"
-    )
+    private static let showMainWindowNotification = Notification.Name("app.focusward.local.showMainWindow")
 
     var openMainWindow: (() -> Void)?
     private var isDuplicateInstance = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        guard !isRunningTestsOrPreviews else { return }
-        guard let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
+        guard !isRunningTestsOrPreviews, let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
 
         let currentPID = ProcessInfo.processInfo.processIdentifier
         let existingInstance = NSRunningApplication
@@ -76,15 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard !isDuplicateInstance else { return }
-
-        guard
-            let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-            let icon = NSImage(contentsOf: iconURL)
+        guard !isDuplicateInstance,
+              let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+              let icon = NSImage(contentsOf: iconURL)
         else {
             return
         }
-
         NSApp.applicationIconImage = icon
     }
 
@@ -93,10 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showMainWindow()
     }
 
-    func applicationShouldHandleReopen(
-        _ sender: NSApplication,
-        hasVisibleWindows flag: Bool
-    ) -> Bool {
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showMainWindow()
         return true
     }
@@ -106,25 +91,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if isDuplicateInstance {
-            return .terminateNow
-        }
+        if isDuplicateInstance { return .terminateNow }
 
         let model = FocuswardModel.shared
         let quitReason = NSAppleEventManager.shared().currentAppleEvent?
             .attributeDescriptor(forKeyword: kAEQuitReason)?
             .enumCodeValue
-        let decision = QuitPolicy.decision(
+        guard case .refuse(let title, let message) = QuitPolicy.decision(
             quitReason: quitReason,
             isSessionActive: model.isSessionActive,
             isDailyLimitsActive: model.dailyLimits.isActive
-        )
-        guard case .refuse(let title, let message) = decision else {
+        ) else {
             return .terminateNow
         }
 
         sender.activate(ignoringOtherApps: true)
-
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = title
@@ -143,9 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The window title shows the selected section, so the lookup uses the scene identifier.
         if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) {
-            if window.isMiniaturized {
-                window.deminiaturize(nil)
-            }
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else {
             openMainWindow?()

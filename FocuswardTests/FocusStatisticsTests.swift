@@ -2,11 +2,7 @@ import XCTest
 @testable import Focusward
 
 final class FocusStatisticsTests: XCTestCase {
-    private var calendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone.gmt
-        return calendar
-    }
+    private var calendar: Calendar { gmtCalendar }
 
     func testRecordsFocusSessionsAcrossHourAndDayBoundaries() throws {
         var stats = FocusStatistics()
@@ -261,9 +257,7 @@ final class FocusStatisticsTests: XCTestCase {
     }
 
     func testSessionStorePreservesUnreadableStatisticsData() throws {
-        let suiteName = "FocuswardTests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = try makeDefaults()
         let unreadable = Data("corrupt-stats".utf8)
         defaults.set(unreadable, forKey: "focusStatistics")
 
@@ -467,9 +461,7 @@ final class FocusStatisticsTests: XCTestCase {
             ["alpha.com", "beta.com", "gamma.com", "delta.com", "epsilon.com", "eta.com", "theta.com", "zeta.com"]
         )
         XCTAssertEqual(summary.topBlockedWebsites[0].relativeShare, 1.0, accuracy: 0.001)
-        XCTAssertEqual(summary.topBlockedWebsites[0].percentOfTotal, 29)
         XCTAssertEqual(summary.topBlockedWebsites[1].relativeShare, 0.5, accuracy: 0.001)
-        XCTAssertEqual(summary.topBlockedWebsites[1].percentOfTotal, 14)
     }
 
     func testTodayFourHourBucketsSplitSessionsAndHighlightPeakWindow() throws {
@@ -531,9 +523,7 @@ final class FocusStatisticsTests: XCTestCase {
     }
 
     private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
-        try XCTUnwrap(
-            calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
-        )
+        try gmtDate(year, month, day, hour, minute)
     }
 }
 

@@ -3,9 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @Binding var selectedSection: FocuswardSection?
 
-    private var activeSection: FocuswardSection {
-        selectedSection ?? .blockSession
-    }
+    private var activeSection: FocuswardSection { selectedSection ?? .blockSession }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -18,17 +16,13 @@ struct ContentView: View {
                 .ignoresSafeArea()
 
             ZStack {
-                StillnessColor.canvas
-                    .ignoresSafeArea()
+                StillnessColor.canvas.ignoresSafeArea()
 
                 Group {
                     switch activeSection {
-                    case .blockSession:
-                        FocusSessionView()
-                    case .dailyLimits:
-                        DailyLimitsView()
-                    case .statistics:
-                        StatisticsView()
+                    case .blockSession: FocusSessionView()
+                    case .dailyLimits: DailyLimitsView()
+                    case .statistics: StatisticsView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -72,9 +66,7 @@ private struct StillnessSidebar: View {
     @Environment(FocuswardModel.self) private var model
     @Binding var selection: FocuswardSection?
 
-    private var activeSection: FocuswardSection {
-        selection ?? .blockSession
-    }
+    private var activeSection: FocuswardSection { selection ?? .blockSession }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -103,14 +95,13 @@ private struct StillnessSidebar: View {
             }
 
             Spacer(minLength: 16)
-
             SidebarStatus()
         }
         .padding(.top, 50)
         .padding(.horizontal, 10)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(StillnessSidebarBackdrop())
+        .background(StillnessVibrancyBackdrop(material: .sidebar, tint: StillnessColor.sidebarTint))
     }
 }
 
@@ -119,10 +110,10 @@ private struct SidebarNavItem: View {
     let shortcut: String
     let isSelected: Bool
     let action: () -> Void
-
     @State private var isHovered = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous)
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: section.symbolName)
@@ -141,14 +132,13 @@ private struct SidebarNavItem: View {
             .padding(.horizontal, 8)
             .frame(height: 30)
             .background {
-                let shape = RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous)
                 if isSelected {
                     shape.fill(StillnessColor.accent)
                 } else if isHovered {
                     shape.fill(StillnessColor.fill)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -185,25 +175,18 @@ private struct SidebarStatus: View {
         .padding(.horizontal, 8)
         .padding(.top, 10)
         .padding(.bottom, 2)
-        .overlay(alignment: .top) {
-            StillnessDivider()
-        }
+        .overlay(alignment: .top) { StillnessDivider() }
         .accessibilityElement(children: .combine)
     }
 
     private var title: String {
         if model.isSessionActive { return "Blocking" }
-        if model.dailyLimits.isActive { return "Limits on" }
-        return "Not blocking"
+        return model.dailyLimits.isActive ? "Limits on" : "Not blocking"
     }
 
     private func detail(at date: Date) -> String? {
-        if model.isSessionActive {
-            return "\(countdownText(seconds: model.sessionSecondsLeft(at: date))) left"
-        }
-        if model.dailyLimits.isActive {
-            return "\(model.dailyLimits.reachedSitesCount) used up today"
-        }
+        if model.isSessionActive { return "\(countdownText(seconds: model.sessionSecondsLeft(at: date))) left" }
+        if model.dailyLimits.isActive { return "\(model.dailyLimits.reachedSitesCount) used up today" }
         return nil
     }
 }

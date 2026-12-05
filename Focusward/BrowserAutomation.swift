@@ -2,10 +2,7 @@ import AppKit
 import Carbon
 
 enum SupportedBrowser: String, CaseIterable, Hashable, Sendable {
-    case safari
-    case chrome
-    case arc
-    case firefox
+    case safari, chrome, arc, firefox
 
     var displayName: String {
         switch self {
@@ -78,27 +75,18 @@ final class BrowserAutomation: BrowserTabAutomation {
             group.addTask { await Self.collect(index: 3) { try await self.firefox.tabs() } }
 
             var collected: [(Int, [BrowserTabSnapshot], String?)] = []
-            for await item in group {
-                collected.append(item)
-            }
+            for await item in group { collected.append(item) }
             return collected.sorted { $0.0 < $1.0 }
         }
-
-        let tabs = results.flatMap(\.1)
-        let errors = results.compactMap(\.2)
-        return BrowserScanResult(tabs: tabs, errors: errors)
+        return BrowserScanResult(tabs: results.flatMap(\.1), errors: results.compactMap(\.2))
     }
 
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool {
         switch tab.browser {
-        case .safari:
-            try await safari.redirect(tab, to: destination)
-        case .chrome:
-            try await chrome.redirect(tab, to: destination)
-        case .arc:
-            try await arc.redirect(tab, to: destination)
-        case .firefox:
-            await firefox.redirect(tab, to: destination)
+        case .safari: try await safari.redirect(tab, to: destination)
+        case .chrome: try await chrome.redirect(tab, to: destination)
+        case .arc: try await arc.redirect(tab, to: destination)
+        case .firefox: await firefox.redirect(tab, to: destination)
         }
     }
 
@@ -142,22 +130,17 @@ actor AppleEventBrowserAutomation {
     func tabs() throws -> [BrowserTabSnapshot] {
         guard let application = runningApplication() else { return [] }
         guard let schema = resolveSchema(for: application) else {
-            throw BrowserAutomationError.execution(
-                browser: browser,
-                message: "Could not read the scripting dictionary."
-            )
+            throw BrowserAutomationError.execution(browser: browser, message: "Could not read the scripting dictionary.")
         }
 
         let target = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
         do {
             switch schema.tabContainer {
             case .window:
-                if schema.hasDirectWindowTabs {
-                    let reply = try windowTabURLs(in: target, schema: schema)
-                    return try Self.snapshots(for: browser, fromWindowTabURLs: reply)
+                guard schema.hasDirectWindowTabs else {
+                    return try activeTabSnapshots(in: target, schema: schema)
                 }
-                return try activeTabSnapshots(in: target, schema: schema)
-
+                return try Self.snapshots(for: browser, fromWindowTabURLs: try windowTabURLs(in: target, schema: schema))
             case .space(let spaceClass):
                 return try spaceTabSnapshots(in: target, schema: schema, spaceClass: spaceClass)
             }
@@ -169,23 +152,25 @@ actor AppleEventBrowserAutomation {
     }
 
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) throws -> Bool {
-        guard tab.browser == browser else { return false }
-        guard let application = runningApplication() else { return false }
-        guard let schema = resolveSchema(for: application) else { return false }
+        guard tab.browser == browser,
+              let application = runningApplication(),
+              let schema = resolveSchema(for: application)
+        else {
+            return false
+        }
 
         let target = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
         do {
-            guard let tabObject = try tabSpecifier(for: tab.target, schema: schema) else {
-                return false
-            }
-            let url = try urlProperty(of: tabObject, schema: schema)
+            guard let tabObject = try tabSpecifier(for: tab.target, schema: schema) else { return false }
+            let url = try propertySpecifier(schema.urlProperty, of: tabObject)
 
             // The tab can change after the scan. Only a tab that still shows the scanned URL moves.
-            guard try send(kAEGetData, [keyDirectObject: url], to: target).stringValue == tab.url else {
-                return false
-            }
-            let destinationURL = NSAppleEventDescriptor(string: destination.absoluteString)
-            try send(kAESetData, [keyDirectObject: url, keyAEData: destinationURL], to: target)
+            guard try getData(url, from: target).stringValue == tab.url else { return false }
+            try send(
+                kAESetData,
+                [keyDirectObject: url, keyAEData: NSAppleEventDescriptor(string: destination.absoluteString)],
+                to: target
+            )
             return true
         } catch let error as NSError where Self.isMissingObject(error) || Self.isBrowserGone(error) {
             return false
@@ -207,12 +192,9 @@ actor AppleEventBrowserAutomation {
             guard let tabURLs = reply.atIndex(windowIndex), tabURLs.descriptorType == typeAEList else {
                 throw BrowserAutomationError.malformedResult(browser: browser)
             }
-            appendTabSnapshots(
-                from: tabURLs,
-                browser: browser,
-                makeTarget: { .windowTab(windowIndex: windowIndex, tabIndex: $0) },
-                into: &snapshots
-            )
+            appendTabSnapshots(from: tabURLs, browser: browser, into: &snapshots) {
+                .windowTab(windowIndex: windowIndex, tabIndex: $0)
+            }
         }
         return snapshots
     }
@@ -240,32 +222,30 @@ actor AppleEventBrowserAutomation {
                 guard let tabURLs = spaceList.atIndex(spaceIndex), tabURLs.descriptorType == typeAEList else {
                     throw BrowserAutomationError.malformedResult(browser: browser)
                 }
-                appendTabSnapshots(
-                    from: tabURLs,
-                    browser: browser,
-                    makeTarget: {
-                        .windowSpaceTab(windowIndex: windowIndex, spaceIndex: spaceIndex, tabIndex: $0)
-                    },
-                    into: &snapshots
-                )
+                appendTabSnapshots(from: tabURLs, browser: browser, into: &snapshots) {
+                    .windowSpaceTab(windowIndex: windowIndex, spaceIndex: spaceIndex, tabIndex: $0)
+                }
             }
         }
         return SpaceScan(snapshots: snapshots, emptySpaceWindowIndices: emptySpaceWindowIndices)
     }
 
+    static func boundedElementCount(_ rawCount: Int32) -> Int {
+        min(max(0, Int(rawCount)), maxElementCount)
+    }
+
     private static func appendTabSnapshots(
         from tabURLs: NSAppleEventDescriptor,
         browser: SupportedBrowser,
-        makeTarget: (Int) -> BrowserTabTarget,
-        into snapshots: inout [BrowserTabSnapshot]
+        into snapshots: inout [BrowserTabSnapshot],
+        makeTarget: (Int) -> BrowserTabTarget
     ) {
         for tabIndex in stride(from: 1, through: tabURLs.numberOfItems, by: 1) {
             // A tab without a page replies with "missing value" or an empty string instead of a URL.
-            guard
-                let tabURL = tabURLs.atIndex(tabIndex),
-                tabURL.descriptorType != typeType,
-                let url = tabURL.stringValue,
-                !url.isEmpty
+            guard let tabURL = tabURLs.atIndex(tabIndex),
+                  tabURL.descriptorType != typeType,
+                  let url = tabURL.stringValue,
+                  !url.isEmpty
             else {
                 continue
             }
@@ -275,9 +255,7 @@ actor AppleEventBrowserAutomation {
 
     private func resolveSchema(for application: NSRunningApplication) -> BrowserScriptingSchema? {
         if let bundleURL = application.bundleURL {
-            if let cachedSchema, cachedSchema.bundleURL == bundleURL {
-                return cachedSchema.schema
-            }
+            if let cachedSchema, cachedSchema.bundleURL == bundleURL { return cachedSchema.schema }
             if let loaded = ScriptingDictionary.load(from: bundleURL) {
                 cachedSchema = (bundleURL, loaded)
                 return loaded
@@ -292,18 +270,10 @@ actor AppleEventBrowserAutomation {
             .first { !$0.isTerminated }
     }
 
-    private func windowTabURLs(
-        in target: NSAppleEventDescriptor,
-        schema: BrowserScriptingSchema
-    ) throws -> NSAppleEventDescriptor {
-        let everyWindow = try specifier(
-            class: schema.windowClass,
-            form: formAbsolutePosition,
-            data: every(),
-            in: .null()
-        )
+    private func windowTabURLs(in target: NSAppleEventDescriptor, schema: BrowserScriptingSchema) throws -> NSAppleEventDescriptor {
+        let everyWindow = try everySpecifier(class: schema.windowClass)
         do {
-            return try send(kAEGetData, [keyDirectObject: urlOfEveryTab(in: everyWindow, schema: schema)], to: target)
+            return try getData(try urlOfEveryTab(in: everyWindow, schema: schema), from: target)
         } catch let error as NSError where Self.isMissingObject(error) {
             // A window without tabs, such as a Settings window, fails the request for all windows.
             return try windowTabURLsWindowByWindow(in: target, schema: schema)
@@ -317,9 +287,9 @@ actor AppleEventBrowserAutomation {
         let count = try elementCount(of: schema.windowClass, in: .null(), target: target)
         let windows = NSAppleEventDescriptor.list()
         for index in stride(from: 1, through: count, by: 1) {
-            let urlOfEveryTab = try urlOfEveryTab(in: windowSpecifier(at: index, schema: schema), schema: schema)
+            let window = try elementSpecifier(class: schema.windowClass, at: index)
             do {
-                windows.insert(try send(kAEGetData, [keyDirectObject: urlOfEveryTab], to: target), at: 0)
+                windows.insert(try getData(try urlOfEveryTab(in: window, schema: schema), from: target), at: 0)
             } catch let error as NSError where Self.isMissingObject(error) {
                 windows.insert(NSAppleEventDescriptor.list(), at: 0)
             }
@@ -332,25 +302,11 @@ actor AppleEventBrowserAutomation {
         schema: BrowserScriptingSchema,
         spaceClass: DescType
     ) throws -> [BrowserTabSnapshot] {
-        let everyWindow = try specifier(
-            class: schema.windowClass,
-            form: formAbsolutePosition,
-            data: every(),
-            in: .null()
-        )
-        let everySpace = try specifier(
-            class: spaceClass,
-            form: formAbsolutePosition,
-            data: every(),
-            in: everyWindow
-        )
+        let everyWindow = try everySpecifier(class: schema.windowClass)
+        let everySpace = try everySpecifier(class: spaceClass, in: everyWindow)
 
         do {
-            let reply = try send(
-                kAEGetData,
-                [keyDirectObject: urlOfEveryTab(in: everySpace, schema: schema)],
-                to: target
-            )
+            let reply = try getData(try urlOfEveryTab(in: everySpace, schema: schema), from: target)
             let parsed = try Self.snapshots(for: browser, fromWindowSpaceTabURLs: reply)
             var snapshots = parsed.snapshots
             for windowIndex in parsed.emptySpaceWindowIndices {
@@ -371,7 +327,7 @@ actor AppleEventBrowserAutomation {
         var snapshots: [BrowserTabSnapshot] = []
 
         for windowIndex in stride(from: 1, through: windowCount, by: 1) {
-            let window = try windowSpecifier(at: windowIndex, schema: schema)
+            let window = try elementSpecifier(class: schema.windowClass, at: windowIndex)
             let spaceCount: Int
             do {
                 spaceCount = try elementCount(of: spaceClass, in: window, target: target)
@@ -386,24 +342,15 @@ actor AppleEventBrowserAutomation {
 
             var windowSnapshots: [BrowserTabSnapshot] = []
             for spaceIndex in stride(from: 1, through: spaceCount, by: 1) {
-                let space = try spaceSpecifier(at: spaceIndex, in: window, spaceClass: spaceClass)
+                let space = try elementSpecifier(class: spaceClass, at: spaceIndex, in: window)
                 do {
-                    let tabURLs = try send(
-                        kAEGetData,
-                        [keyDirectObject: urlOfEveryTab(in: space, schema: schema)],
-                        to: target
-                    )
+                    let tabURLs = try getData(try urlOfEveryTab(in: space, schema: schema), from: target)
                     guard tabURLs.descriptorType == typeAEList else {
                         throw BrowserAutomationError.malformedResult(browser: browser)
                     }
-                    Self.appendTabSnapshots(
-                        from: tabURLs,
-                        browser: browser,
-                        makeTarget: {
-                            .windowSpaceTab(windowIndex: windowIndex, spaceIndex: spaceIndex, tabIndex: $0)
-                        },
-                        into: &windowSnapshots
-                    )
+                    Self.appendTabSnapshots(from: tabURLs, browser: browser, into: &windowSnapshots) {
+                        .windowSpaceTab(windowIndex: windowIndex, spaceIndex: spaceIndex, tabIndex: $0)
+                    }
                 } catch let error as NSError where Self.isMissingObject(error) {
                     continue
                 }
@@ -422,25 +369,16 @@ actor AppleEventBrowserAutomation {
         in target: NSAppleEventDescriptor,
         schema: BrowserScriptingSchema
     ) throws -> [BrowserTabSnapshot] {
-        let window = try windowSpecifier(at: windowIndex, schema: schema)
+        let window = try elementSpecifier(class: schema.windowClass, at: windowIndex)
         if schema.hasDirectWindowTabs {
             do {
-                let tabURLs = try send(
-                    kAEGetData,
-                    [keyDirectObject: urlOfEveryTab(in: window, schema: schema)],
-                    to: target
-                )
+                let tabURLs = try getData(try urlOfEveryTab(in: window, schema: schema), from: target)
                 if tabURLs.descriptorType == typeAEList {
                     var snapshots: [BrowserTabSnapshot] = []
-                    Self.appendTabSnapshots(
-                        from: tabURLs,
-                        browser: browser,
-                        makeTarget: { .windowTab(windowIndex: windowIndex, tabIndex: $0) },
-                        into: &snapshots
-                    )
-                    if !snapshots.isEmpty {
-                        return snapshots
+                    Self.appendTabSnapshots(from: tabURLs, browser: browser, into: &snapshots) {
+                        .windowTab(windowIndex: windowIndex, tabIndex: $0)
                     }
+                    if !snapshots.isEmpty { return snapshots }
                 }
             } catch let error as NSError where Self.isMissingObject(error) {
                 // Continue to active tab fallback for popup windows without a tab list.
@@ -455,24 +393,12 @@ actor AppleEventBrowserAutomation {
         return []
     }
 
-    private func activeTabSnapshots(
-        in target: NSAppleEventDescriptor,
-        schema: BrowserScriptingSchema
-    ) throws -> [BrowserTabSnapshot] {
+    private func activeTabSnapshots(in target: NSAppleEventDescriptor, schema: BrowserScriptingSchema) throws -> [BrowserTabSnapshot] {
         guard let activeTabProperty = schema.activeTabProperty else { return [] }
         let windowCount = try elementCount(of: schema.windowClass, in: .null(), target: target)
-        var snapshots: [BrowserTabSnapshot] = []
-        for windowIndex in stride(from: 1, through: windowCount, by: 1) {
-            if let snapshot = try activeTabSnapshot(
-                at: windowIndex,
-                in: target,
-                schema: schema,
-                activeTabProperty: activeTabProperty
-            ) {
-                snapshots.append(snapshot)
-            }
+        return try stride(from: 1, through: windowCount, by: 1).compactMap { windowIndex in
+            try activeTabSnapshot(at: windowIndex, in: target, schema: schema, activeTabProperty: activeTabProperty)
         }
-        return snapshots
     }
 
     private func activeTabSnapshot(
@@ -481,65 +407,48 @@ actor AppleEventBrowserAutomation {
         schema: BrowserScriptingSchema,
         activeTabProperty: DescType
     ) throws -> BrowserTabSnapshot? {
-        let window = try windowSpecifier(at: windowIndex, schema: schema)
-        let activeTab = try activeTabSpecifier(in: window, property: activeTabProperty)
-        let urlSpecifier = try urlProperty(of: activeTab, schema: schema)
+        let window = try elementSpecifier(class: schema.windowClass, at: windowIndex)
+        let activeTab = try propertySpecifier(activeTabProperty, of: window)
+        let urlSpecifier = try propertySpecifier(schema.urlProperty, of: activeTab)
         do {
-            let reply = try send(kAEGetData, [keyDirectObject: urlSpecifier], to: target)
-            guard reply.descriptorType != typeType, let url = reply.stringValue, !url.isEmpty else {
-                return nil
-            }
-            return BrowserTabSnapshot(
-                browser: browser,
-                target: .windowActiveTab(windowIndex: windowIndex),
-                url: url
-            )
+            let reply = try getData(urlSpecifier, from: target)
+            guard reply.descriptorType != typeType, let url = reply.stringValue, !url.isEmpty else { return nil }
+            return BrowserTabSnapshot(browser: browser, target: .windowActiveTab(windowIndex: windowIndex), url: url)
         } catch let error as NSError where Self.isMissingObject(error) {
             return nil
         }
     }
 
-    private func tabSpecifier(
-        for target: BrowserTabTarget,
-        schema: BrowserScriptingSchema
-    ) throws -> NSAppleEventDescriptor? {
+    private func tabSpecifier(for target: BrowserTabTarget, schema: BrowserScriptingSchema) throws -> NSAppleEventDescriptor? {
         switch target {
         case .windowTab(let windowIndex, let tabIndex):
-            let window = try windowSpecifier(at: windowIndex, schema: schema)
-            return try tabSpecifier(at: tabIndex, in: window, schema: schema)
-
+            let window = try elementSpecifier(class: schema.windowClass, at: windowIndex)
+            return try elementSpecifier(class: schema.tabClass, at: tabIndex, in: window)
         case .windowSpaceTab(let windowIndex, let spaceIndex, let tabIndex):
             guard case .space(let spaceClass) = schema.tabContainer else { return nil }
-            let window = try windowSpecifier(at: windowIndex, schema: schema)
-            let space = try spaceSpecifier(at: spaceIndex, in: window, spaceClass: spaceClass)
-            return try tabSpecifier(at: tabIndex, in: space, schema: schema)
-
+            let window = try elementSpecifier(class: schema.windowClass, at: windowIndex)
+            let space = try elementSpecifier(class: spaceClass, at: spaceIndex, in: window)
+            return try elementSpecifier(class: schema.tabClass, at: tabIndex, in: space)
         case .windowActiveTab(let windowIndex):
             guard let activeTabProperty = schema.activeTabProperty else { return nil }
-            let window = try windowSpecifier(at: windowIndex, schema: schema)
-            return try activeTabSpecifier(in: window, property: activeTabProperty)
-
+            let window = try elementSpecifier(class: schema.windowClass, at: windowIndex)
+            return try propertySpecifier(activeTabProperty, of: window)
         case .firefoxWindow:
             return nil
         }
     }
 
-    static func boundedElementCount(_ rawCount: Int32) -> Int {
-        min(max(0, Int(rawCount)), maxElementCount)
-    }
-
-    private func elementCount(
-        of objectClass: DescType,
-        in container: NSAppleEventDescriptor,
-        target: NSAppleEventDescriptor
-    ) throws -> Int {
-        let descriptor = NSAppleEventDescriptor(typeCode: objectClass)
+    private func elementCount(of objectClass: DescType, in container: NSAppleEventDescriptor, target: NSAppleEventDescriptor) throws -> Int {
         let reply = try send(
             kAECountElements,
-            [keyDirectObject: container, keyAEObjectClass: descriptor],
+            [keyDirectObject: container, keyAEObjectClass: NSAppleEventDescriptor(typeCode: objectClass)],
             to: target
         )
         return Self.boundedElementCount(reply.int32Value)
+    }
+
+    private func getData(_ object: NSAppleEventDescriptor, from target: NSAppleEventDescriptor) throws -> NSAppleEventDescriptor {
+        try send(kAEGetData, [keyDirectObject: object], to: target)
     }
 
     @discardableResult
@@ -563,7 +472,7 @@ actor AppleEventBrowserAutomation {
         if let errorNumber = reply.paramDescriptor(forKeyword: keyErrorNumber)?.int32Value, errorNumber != 0 {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(errorNumber))
         }
-        return reply.paramDescriptor(forKeyword: keyDirectObject) ?? NSAppleEventDescriptor.null()
+        return reply.paramDescriptor(forKeyword: keyDirectObject) ?? .null()
     }
 
     private func requestError() -> BrowserAutomationError {
@@ -581,103 +490,61 @@ actor AppleEventBrowserAutomation {
         record.setDescriptor(container, forKeyword: AEKeyword(keyAEContainer))
         record.setDescriptor(NSAppleEventDescriptor(enumCode: OSType(form)), forKeyword: AEKeyword(keyAEKeyForm))
         record.setDescriptor(data, forKeyword: AEKeyword(keyAEKeyData))
-        guard let specifier = record.coerce(toDescriptorType: typeObjectSpecifier) else {
-            throw requestError()
-        }
+        guard let specifier = record.coerce(toDescriptorType: typeObjectSpecifier) else { throw requestError() }
         return specifier
     }
 
-    private func positionDescriptor(for index: Int) throws -> NSAppleEventDescriptor {
-        guard let position = Int32(exactly: index), position >= 1 else {
-            throw requestError()
-        }
-        return NSAppleEventDescriptor(int32: position)
-    }
-
-    private func windowSpecifier(at index: Int, schema: BrowserScriptingSchema) throws -> NSAppleEventDescriptor {
-        let position = try positionDescriptor(for: index)
-        return try specifier(class: schema.windowClass, form: formAbsolutePosition, data: position, in: .null())
-    }
-
-    private func spaceSpecifier(
+    private func elementSpecifier(
+        class desiredClass: DescType,
         at index: Int,
-        in window: NSAppleEventDescriptor,
-        spaceClass: DescType
+        in container: NSAppleEventDescriptor = .null()
     ) throws -> NSAppleEventDescriptor {
-        let position = try positionDescriptor(for: index)
-        return try specifier(class: spaceClass, form: formAbsolutePosition, data: position, in: window)
+        guard let position = Int32(exactly: index), position >= 1 else { throw requestError() }
+        return try specifier(class: desiredClass, form: formAbsolutePosition, data: NSAppleEventDescriptor(int32: position), in: container)
     }
 
-    private func tabSpecifier(
-        at index: Int,
-        in container: NSAppleEventDescriptor,
-        schema: BrowserScriptingSchema
+    private func everySpecifier(
+        class desiredClass: DescType,
+        in container: NSAppleEventDescriptor = .null()
     ) throws -> NSAppleEventDescriptor {
-        let position = try positionDescriptor(for: index)
-        return try specifier(class: schema.tabClass, form: formAbsolutePosition, data: position, in: container)
-    }
-
-    private func activeTabSpecifier(
-        in window: NSAppleEventDescriptor,
-        property: DescType
-    ) throws -> NSAppleEventDescriptor {
-        let descriptor = NSAppleEventDescriptor(typeCode: property)
-        return try specifier(class: cProperty, form: formPropertyID, data: descriptor, in: window)
-    }
-
-    private func urlOfEveryTab(
-        in container: NSAppleEventDescriptor,
-        schema: BrowserScriptingSchema
-    ) throws -> NSAppleEventDescriptor {
-        let allTabs = try specifier(
-            class: schema.tabClass,
-            form: formAbsolutePosition,
-            data: every(),
-            in: container
-        )
-        return try urlProperty(of: allTabs, schema: schema)
-    }
-
-    private func urlProperty(
-        of tab: NSAppleEventDescriptor,
-        schema: BrowserScriptingSchema
-    ) throws -> NSAppleEventDescriptor {
-        let property = NSAppleEventDescriptor(typeCode: schema.urlProperty)
-        return try specifier(class: cProperty, form: formPropertyID, data: property, in: tab)
-    }
-
-    private func every() throws -> NSAppleEventDescriptor {
         let all = withUnsafeBytes(of: OSType(kAEAll)) {
             NSAppleEventDescriptor(descriptorType: typeAbsoluteOrdinal, bytes: $0.baseAddress, length: $0.count)
         }
         guard let all else { throw requestError() }
-        return all
+        return try specifier(class: desiredClass, form: formAbsolutePosition, data: all, in: container)
+    }
+
+    private func propertySpecifier(_ property: DescType, of container: NSAppleEventDescriptor) throws -> NSAppleEventDescriptor {
+        try specifier(class: cProperty, form: formPropertyID, data: NSAppleEventDescriptor(typeCode: property), in: container)
+    }
+
+    private func urlOfEveryTab(in container: NSAppleEventDescriptor, schema: BrowserScriptingSchema) throws -> NSAppleEventDescriptor {
+        try propertySpecifier(schema.urlProperty, of: try everySpecifier(class: schema.tabClass, in: container))
+    }
+
+    private static func hasOSStatus(_ error: NSError, in codes: Int...) -> Bool {
+        error.domain == NSOSStatusErrorDomain && codes.contains(error.code)
     }
 
     private static func isBrowserGone(_ error: NSError) -> Bool {
-        error.domain == NSOSStatusErrorDomain && [procNotFound, connectionInvalid].contains(error.code)
+        hasOSStatus(error, in: procNotFound, connectionInvalid)
     }
 
     private static func isMissingObject(_ error: NSError) -> Bool {
-        error.domain == NSOSStatusErrorDomain && [errAENoSuchObject, errAEIllegalIndex].contains(error.code)
+        hasOSStatus(error, in: errAENoSuchObject, errAEIllegalIndex)
     }
 
     private static func isPermissionDenied(_ error: NSError) -> Bool {
-        error.domain == NSOSStatusErrorDomain && error.code == errAEEventNotPermitted
+        hasOSStatus(error, in: errAEEventNotPermitted)
     }
 
     private static func automationError(_ error: Error, for browser: SupportedBrowser) -> Error {
-        if error is BrowserAutomationError {
-            return error
-        }
+        if error is BrowserAutomationError { return error }
         let nsError = error as NSError
         guard nsError.domain == NSOSStatusErrorDomain else { return error }
-        if nsError.code == errAEEventNotPermitted {
-            return BrowserAutomationError.execution(
-                browser: browser,
-                message: "Permission was denied. Allow Focusward to control \(browser.displayName) in Privacy & Security → Automation."
-            )
-        }
-        return BrowserAutomationError.execution(browser: browser, message: nsError.localizedDescription)
+        let message = nsError.code == errAEEventNotPermitted
+            ? "Permission was denied. Allow Focusward to control \(browser.displayName) in Privacy & Security → Automation."
+            : nsError.localizedDescription
+        return BrowserAutomationError.execution(browser: browser, message: message)
     }
 }

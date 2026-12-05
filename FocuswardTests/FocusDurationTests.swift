@@ -15,29 +15,25 @@ final class FocusDurationTests: XCTestCase {
         )
     }
 
-    func testFormatsDurationLabels() {
-        XCTAssertEqual(FocusDuration.label(totalMinutes: 25), "25 min")
-        XCTAssertEqual(FocusDuration.label(totalMinutes: 60), "1 hour")
-        XCTAssertEqual(FocusDuration.label(totalMinutes: 270), "4 hours 30 min")
-        XCTAssertEqual(FocusDuration.label(totalMinutes: 1_500), "1 day 1 hour")
-        XCTAssertEqual(FocusDuration.label(totalMinutes: 43_200), "30 days")
+    func testFormatsCountdownsDurationsAndCounts() {
+        XCTAssertEqual(countdownText(seconds: -5), "00:00")
+        XCTAssertEqual(countdownText(seconds: 95), "01:35")
+        XCTAssertEqual(countdownText(seconds: 3_661), "1:01:01")
+        XCTAssertEqual(countdownText(seconds: 90_061), "1d 01:01:01")
+
+        XCTAssertEqual(shortDurationText(minutes: 25), "25m")
+        XCTAssertEqual(shortDurationText(minutes: 60), "1h")
+        XCTAssertEqual(shortDurationText(minutes: 90), "1h 30m")
+
+        XCTAssertEqual(countText(1, singular: "website"), "1 website")
+        XCTAssertEqual(countText(3, singular: "website"), "3 websites")
     }
 
-    func testFormatsSessionLengthPresetLabels() {
-        XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 25), "25 min")
-        XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 60), "1 hr")
-        XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 240), "4 hr")
-        XCTAssertEqual(FocusDuration.compactLabel(totalMinutes: 90), "1 hr 30 min")
-        XCTAssertEqual(FocusDuration.presetChipLabel(totalMinutes: 25), "25 min")
-        XCTAssertEqual(FocusDuration.presetChipLabel(totalMinutes: 90), "90 min")
-        XCTAssertEqual(FocusDuration.presetChipLabel(totalMinutes: 120), "2 hrs")
-    }
-
-    func testUnlockFrictionDelayCasesAndLabels() {
+    func testUnlockFrictionDelayCasesAndDurations() {
         XCTAssertEqual(UnlockFrictionDelay.allCases.map(\.rawValue), [15, 30, 60])
-        XCTAssertEqual(UnlockFrictionDelay.fifteen.label, "15s")
+        XCTAssertEqual(UnlockFrictionDelay.fifteen.seconds, 15)
         XCTAssertEqual(UnlockFrictionDelay.thirty.seconds, 30)
-        XCTAssertEqual(UnlockFrictionDelay.sixty.label, "60s")
+        XCTAssertEqual(UnlockFrictionDelay.sixty.seconds, 60)
     }
 
     func testHoldProgressTrackerCompletesDeterministicallyAndNeverFalselyAborts() {

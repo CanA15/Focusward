@@ -5,8 +5,6 @@ struct StatisticsView: View {
     @State private var timeframe: StatisticsTimeframe = .sevenDays
     @State private var timelineOrigin = Date()
 
-    init() {}
-
     var body: some View {
         StillnessPage {
             StillnessPageHeader(title: "Statistics") {
@@ -14,9 +12,7 @@ struct StatisticsView: View {
                     options: StatisticsTimeframe.allCases,
                     selection: timeframe,
                     label: \.rawValue
-                ) { selected in
-                    timeframe = selected
-                }
+                ) { timeframe = $0 }
             }
 
             TimelineView(.periodic(from: timelineOrigin, by: model.isProtectionActive ? 1 : 60)) { context in
@@ -33,8 +29,6 @@ struct StatisticsView: View {
             }
         }
     }
-
-    // MARK: - Metrics
 
     private func kpiRow(summary: StatisticsSummary) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -66,14 +60,11 @@ struct StatisticsView: View {
 
     private func focusDetail(for summary: StatisticsSummary) -> String {
         if let trend = summary.focusTrendPercent {
-            let sign = trend > 0 ? "+" : ""
             let windowLabel = timeframe == .sevenDays ? "last week" : "last month"
-            return "\(sign)\(trend)% vs \(windowLabel)"
+            return "\(trend > 0 ? "+" : "")\(trend)% vs \(windowLabel)"
         }
         return countText(summary.completedSessions, singular: "session")
     }
-
-    // MARK: - Chart
 
     private func focusChart(summary: StatisticsSummary) -> some View {
         let maxHours = max(summary.bars.map(\.hours).max() ?? 0, 0.25)
@@ -95,9 +86,7 @@ struct StatisticsView: View {
                             selection: model.statisticsClockFormat,
                             label: \.rawValue,
                             compact: true
-                        ) { format in
-                            model.setStatisticsClockFormat(format)
-                        }
+                        ) { model.setStatisticsClockFormat($0) }
                         .help("Switch between 12-hour and 24-hour time")
                     }
 
@@ -111,8 +100,7 @@ struct StatisticsView: View {
                 .frame(height: 24)
 
                 GeometryReader { proxy in
-                    let labelSpace: CGFloat = isDense ? 20 : 40
-                    let barAreaHeight = max(40, proxy.size.height - labelSpace)
+                    let barAreaHeight = max(40, proxy.size.height - (isDense ? 20 : 40))
                     HStack(alignment: .bottom, spacing: isDense ? 3 : 10) {
                         ForEach(summary.bars) { bar in
                             let fraction = bar.hours > 0 ? min(max(bar.hours / maxHours, 0.04), 1.0) : 0
@@ -120,12 +108,11 @@ struct StatisticsView: View {
 
                             VStack(spacing: 6) {
                                 if !isDense {
-                                    Text(bar.showsValueLabel ? bar.valueLabel : " ")
+                                    Text(bar.valueLabel)
                                         .font(bar.isPeak ? StillnessFont.microSemibold : StillnessFont.micro)
                                         .foregroundStyle(bar.isPeak ? StillnessColor.accent : StillnessColor.ink2)
                                         .lineLimit(1)
                                         .fixedSize()
-                                        .opacity(bar.showsValueLabel ? 1 : 0)
                                 }
 
                                 UnevenRoundedRectangle(
@@ -164,8 +151,6 @@ struct StatisticsView: View {
         }
     }
 
-    // MARK: - Most Blocked
-
     private func mostBlockedSection(summary: StatisticsSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             StillnessSectionLabel(
@@ -184,13 +169,7 @@ struct StatisticsView: View {
                     } else {
                         ForEach(Array(summary.topBlockedWebsites.enumerated()), id: \.element.id) { index, item in
                             HStack(spacing: 11) {
-                                MonogramTile(domain: item.domain)
-
-                                Text(item.domain)
-                                    .font(StillnessFont.bodyMedium)
-                                    .foregroundStyle(StillnessColor.ink)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
+                                StillnessDomainLabel(domain: item.domain, selectable: false)
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
                                 StillnessProgressBar(progress: item.relativeShare)
@@ -206,12 +185,7 @@ struct StatisticsView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .frame(minHeight: 46)
-                            .overlay(alignment: .top) {
-                                if index > 0 {
-                                    StillnessDivider(leadingInset: 53)
-                                        .padding(.trailing, 14)
-                                }
-                            }
+                            .stillnessRowDivider(index > 0)
                         }
                     }
                 }

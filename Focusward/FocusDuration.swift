@@ -13,14 +13,7 @@ enum UnlockFrictionDelay: Int, CaseIterable, Codable, Identifiable, Sendable {
     static let defaultDelay: UnlockFrictionDelay = .fifteen
 
     var id: Int { rawValue }
-
-    var seconds: TimeInterval {
-        TimeInterval(rawValue)
-    }
-
-    var label: String {
-        "\(rawValue)s"
-    }
+    var seconds: TimeInterval { TimeInterval(rawValue) }
 }
 
 struct SessionSite: Codable, Equatable, Identifiable, Sendable {
@@ -46,35 +39,37 @@ enum FocusDuration {
         let clamped = min(max(totalMinutes, 0), maximumMinutes)
         return (clamped / 60, clamped % 60)
     }
+}
 
-    static func label(totalMinutes: Int) -> String {
-        let components = components(totalMinutes: totalMinutes)
-        guard components.hours > 0 else { return "\(components.minutes) min" }
+// MARK: - Formatting
 
-        let days = components.hours / 24
-        let hours = components.hours % 24
-        var parts: [String] = []
-        if days > 0 { parts.append(days == 1 ? "1 day" : "\(days) days") }
-        if hours > 0 { parts.append(hours == 1 ? "1 hour" : "\(hours) hours") }
-        if components.minutes > 0 { parts.append("\(components.minutes) min") }
-        return parts.joined(separator: " ")
-    }
+func countdownText(seconds: Int) -> String {
+    let clamped = max(0, seconds)
+    let days = clamped / 86_400
+    let hours = (clamped % 86_400) / 3_600
+    let minutes = (clamped % 3_600) / 60
+    let remainder = clamped % 60
 
-    static func compactLabel(totalMinutes: Int) -> String {
-        let components = components(totalMinutes: totalMinutes)
-        guard components.hours > 0 else { return "\(components.minutes) min" }
-        guard components.minutes > 0 else { return "\(components.hours) hr" }
-        return "\(components.hours) hr \(components.minutes) min"
-    }
+    if days > 0 { return String(format: "%dd %02d:%02d:%02d", days, hours, minutes, remainder) }
+    if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, remainder) }
+    return String(format: "%02d:%02d", minutes, remainder)
+}
 
-    static func presetChipLabel(totalMinutes: Int) -> String {
-        if totalMinutes < 120 {
-            return "\(totalMinutes) min"
-        }
-        let components = components(totalMinutes: totalMinutes)
-        if components.minutes == 0 {
-            return components.hours == 1 ? "1 hr" : "\(components.hours) hrs"
-        }
-        return "\(components.hours)h \(components.minutes)m"
-    }
+func countText(_ count: Int, singular: String) -> String {
+    "\(count) \(singular)\(count == 1 ? "" : "s")"
+}
+
+/// Compact duration such as "45m", "1h 30m", or "2h".
+func shortDurationText(minutes: Int) -> String {
+    let c = FocusDuration.components(totalMinutes: max(0, minutes))
+    if c.hours > 0 && c.minutes > 0 { return "\(c.hours)h \(c.minutes)m" }
+    return c.hours > 0 ? "\(c.hours)h" : "\(c.minutes)m"
+}
+
+/// Clock time for today, or date and time when the moment falls on another day.
+func untilText(for date: Date) -> String {
+    date.formatted(
+        date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated,
+        time: .shortened
+    )
 }

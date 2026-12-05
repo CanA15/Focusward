@@ -24,7 +24,6 @@
 		B10000000000000000000039 /* FocusSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000039 /* FocusSessionView.swift */; };
 		B10000000000000000000040 /* DailyLimitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000040 /* DailyLimitsView.swift */; };
 		B10000000000000000000041 /* MenuBarContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* MenuBarContentView.swift */; };
-		B10000000000000000000042 /* SharedControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000042 /* SharedControls.swift */; };
 		B10000000000000000000050 /* StillnessDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* StillnessDesignSystem.swift */; };
 		B10000000000000000000051 /* FocusStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* FocusStatistics.swift */; };
 		B10000000000000000000052 /* FocusStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000052 /* FocusStatisticsTests.swift */; };
@@ -70,7 +69,6 @@
 		A10000000000000000000039 /* FocusSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusSessionView.swift; sourceTree = "<group>"; };
 		A10000000000000000000040 /* DailyLimitsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLimitsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000041 /* MenuBarContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarContentView.swift; sourceTree = "<group>"; };
-		A10000000000000000000042 /* SharedControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedControls.swift; sourceTree = "<group>"; };
 		A10000000000000000000050 /* StillnessDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillnessDesignSystem.swift; sourceTree = "<group>"; };
 		A10000000000000000000051 /* FocusStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStatistics.swift; sourceTree = "<group>"; };
 		A10000000000000000000052 /* FocusStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStatisticsTests.swift; sourceTree = "<group>"; };
@@ -136,7 +134,6 @@
 				A10000000000000000000040 /* DailyLimitsView.swift */,
 				A10000000000000000000053 /* StatisticsView.swift */,
 				A10000000000000000000041 /* MenuBarContentView.swift */,
-				A10000000000000000000042 /* SharedControls.swift */,
 				A10000000000000000000050 /* StillnessDesignSystem.swift */,
 				A10000000000000000000016 /* FocuswardModel.swift */,
 				A10000000000000000000013 /* DomainMatcher.swift */,
@@ -286,7 +283,6 @@
 				B10000000000000000000040 /* DailyLimitsView.swift in Sources */,
 				B10000000000000000000053 /* StatisticsView.swift in Sources */,
 				B10000000000000000000041 /* MenuBarContentView.swift in Sources */,
-				B10000000000000000000042 /* SharedControls.swift in Sources */,
 				B10000000000000000000050 /* StillnessDesignSystem.swift in Sources */,
 				B10000000000000000000006 /* FocuswardModel.swift in Sources */,
 				B10000000000000000000003 /* DomainMatcher.swift in Sources */,

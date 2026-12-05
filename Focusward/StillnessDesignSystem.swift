@@ -39,16 +39,17 @@ enum StillnessColor {
         Color(nsColor: NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             let hex = isDark ? dark : light
-            let alpha = isDark ? darkAlpha : lightAlpha
-            let r = CGFloat((hex >> 16) & 0xFF) / 255.0
-            let g = CGFloat((hex >> 8) & 0xFF) / 255.0
-            let b = CGFloat(hex & 0xFF) / 255.0
-            return NSColor(srgbRed: r, green: g, blue: b, alpha: alpha)
+            return NSColor(
+                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: isDark ? darkAlpha : lightAlpha
+            )
         })
     }
 }
 
-// MARK: - Shape Radii
+// MARK: - Shape Radii & Typography
 
 enum StillnessRadius {
     static let control: CGFloat = 7
@@ -57,8 +58,7 @@ enum StillnessRadius {
     static let group: CGFloat = 12
 }
 
-// MARK: - Typography (SF Pro; numbers always use tabular digits)
-
+/// SF Pro everywhere; numbers always use tabular digits.
 enum StillnessFont {
     static let pageTitle = Font.system(size: 22, weight: .bold)
     static let sheetTitle = Font.system(size: 15, weight: .semibold)
@@ -86,44 +86,48 @@ enum StillnessMotion {
     static let press = easeOut(0.12)
     static let state = easeOut(0.22)
     static let fade = Animation.easeOut(duration: 0.15)
+
+    @MainActor
+    static func swapTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(.blurReplace)
+    }
+
+    static func rowTransition(reduceMotion: Bool) -> AnyTransition {
+        reduceMotion
+            ? .opacity
+            : .asymmetric(
+                insertion: .opacity.combined(with: .scale(scale: 0.98, anchor: .top)),
+                removal: .opacity
+            )
+    }
 }
 
 // MARK: - Native macOS Vibrancy Surfaces
 
-struct VibrancyView: NSViewRepresentable {
+private struct VibrancyView: NSViewRepresentable {
     let material: NSVisualEffectView.Material
-    let blendingMode: NSVisualEffectView.BlendingMode
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = .active
+        updateNSView(view, context: context)
         return view
     }
 
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
         nsView.material = material
-        nsView.blendingMode = blendingMode
+        nsView.blendingMode = .behindWindow
         nsView.state = .active
     }
 }
 
-struct StillnessSidebarBackdrop: View {
-    var body: some View {
-        ZStack {
-            VibrancyView(material: .sidebar, blendingMode: .behindWindow)
-            StillnessColor.sidebarTint
-        }
-        .ignoresSafeArea()
-    }
-}
+struct StillnessVibrancyBackdrop: View {
+    let material: NSVisualEffectView.Material
+    let tint: Color
 
-struct StillnessPopoverBackdrop: View {
     var body: some View {
         ZStack {
-            VibrancyView(material: .popover, blendingMode: .behindWindow)
-            StillnessColor.popoverTint
+            VibrancyView(material: material)
+            tint
         }
         .ignoresSafeArea()
     }
@@ -133,14 +137,12 @@ struct StillnessPopoverBackdrop: View {
 
 /// A grouped list or card surface: solid fill, hairline edge, one soft shadow.
 struct StillnessGroup<Content: View>: View {
-    var padding: CGFloat = 0
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: StillnessRadius.group, style: .continuous)
         content()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(padding)
             .background {
                 shape
                     .fill(StillnessColor.group)
@@ -202,9 +204,7 @@ struct StillnessSectionLabel: View {
         HStack {
             Text(title)
             Spacer(minLength: 8)
-            if let detail {
-                Text(detail)
-            }
+            if let detail { Text(detail) }
         }
         .font(StillnessFont.captionSemibold)
         .foregroundStyle(StillnessColor.ink2)
@@ -244,6 +244,35 @@ struct StillnessPage<Content: View>: View {
     }
 }
 
+/// Shared modal sheet chrome with a title, subtitle, and window background.
+struct StillnessSheet<Content: View>: View {
+    let title: String
+    let subtitle: String
+    var width: CGFloat = 400
+    var truncateTitle: Bool = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(StillnessFont.sheetTitle)
+                    .foregroundStyle(StillnessColor.ink)
+                    .lineLimit(truncateTitle ? 1 : nil)
+                    .truncationMode(.middle)
+                Text(subtitle)
+                    .font(StillnessFont.body)
+                    .foregroundStyle(StillnessColor.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            content()
+        }
+        .padding(20)
+        .frame(width: width)
+        .background(StillnessColor.window)
+    }
+}
+
 // MARK: - Buttons
 
 /// Pressed controls scale down slightly so every click gets an immediate, physical answer.
@@ -259,15 +288,30 @@ struct StillnessPressStyle: ButtonStyle {
 
 struct StillnessButton: View {
     enum Kind {
-        case primary
-        case soft
-        case neutral
+        case primary, soft, neutral
+
+        var colors: (bg: Color, fg: Color) {
+            switch self {
+            case .primary: (StillnessColor.accent, StillnessColor.onAccent)
+            case .soft: (StillnessColor.accentSoft, StillnessColor.accent)
+            case .neutral: (StillnessColor.fill, StillnessColor.ink)
+            }
+        }
     }
 
     enum Size {
-        case large
-        case regular
-        case small
+        case large, regular, small
+
+        var metrics: (height: CGFloat, padding: CGFloat, radius: CGFloat, font: Font, iconSize: CGFloat) {
+            switch self {
+            case .large:
+                (38, 20, StillnessRadius.largeButton, Font.system(size: 14, weight: .semibold).monospacedDigit(), 12)
+            case .regular:
+                (30, 14, StillnessRadius.button, StillnessFont.bodyMedium, 10)
+            case .small:
+                (26, 10, StillnessRadius.control, StillnessFont.captionMedium, 10)
+            }
+        }
     }
 
     let title: String
@@ -279,71 +323,24 @@ struct StillnessButton: View {
 
     @State private var isHovered = false
 
-    private var height: CGFloat {
-        switch size {
-        case .large: 38
-        case .regular: 30
-        case .small: 26
-        }
-    }
-
-    private var horizontalPadding: CGFloat {
-        switch size {
-        case .large: 20
-        case .regular: 14
-        case .small: 10
-        }
-    }
-
-    private var radius: CGFloat {
-        switch size {
-        case .large: StillnessRadius.largeButton
-        case .regular: StillnessRadius.button
-        case .small: StillnessRadius.control
-        }
-    }
-
-    private var font: Font {
-        switch size {
-        case .large: Font.system(size: 14, weight: .semibold).monospacedDigit()
-        case .regular: StillnessFont.bodyMedium
-        case .small: StillnessFont.captionMedium
-        }
-    }
-
-    private var background: Color {
-        switch kind {
-        case .primary: StillnessColor.accent
-        case .soft: StillnessColor.accentSoft
-        case .neutral: StillnessColor.fill
-        }
-    }
-
-    private var foreground: Color {
-        switch kind {
-        case .primary: StillnessColor.onAccent
-        case .soft: StillnessColor.accent
-        case .neutral: StillnessColor.ink
-        }
-    }
-
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let m = size.metrics
+        let c = kind.colors
+        let shape = RoundedRectangle(cornerRadius: m.radius, style: .continuous)
         Button(action: action) {
             HStack(spacing: 6) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: size == .large ? 12 : 10, weight: .bold))
+                        .font(.system(size: m.iconSize, weight: .bold))
                         .accessibilityHidden(true)
                 }
-                Text(title)
-                    .lineLimit(1)
+                Text(title).lineLimit(1)
             }
-            .font(font)
-            .foregroundStyle(foreground)
-            .padding(.horizontal, horizontalPadding)
-            .frame(height: height)
-            .background(background, in: shape)
+            .font(m.font)
+            .foregroundStyle(c.fg)
+            .padding(.horizontal, m.padding)
+            .frame(height: m.height)
+            .background(c.bg, in: shape)
             .overlay {
                 // A light veil on hover keeps the hue intact instead of swapping to another color.
                 shape.fill(Color.primary.opacity(isHovered && isEnabled ? 0.06 : 0))
@@ -358,26 +355,33 @@ struct StillnessButton: View {
     }
 }
 
-struct StillnessIconButton: View {
-    let symbol: String
-    let accessibilityLabel: String
+/// Remove button revealed on row hover or keyboard focus so hover-only actions stay keyboard-reachable.
+struct StillnessHoverRemoveButton: View {
+    let domain: String
+    let isRowHovered: Bool
     let action: () -> Void
+    @FocusState private var isFocused: Bool
 
     var body: some View {
+        let label = "Remove \(domain)"
         Button(action: action) {
-            Image(systemName: symbol)
+            Image(systemName: "xmark")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(StillnessColor.ink2)
                 .frame(width: 24, height: 24)
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(StillnessPressStyle(scale: 0.92))
-        .accessibilityLabel(accessibilityLabel)
-        .help(accessibilityLabel)
+        .accessibilityLabel(label)
+        .help(label)
+        .focused($isFocused)
+        .opacity(isRowHovered || isFocused ? 1 : 0)
+        .allowsHitTesting(isRowHovered)
+        .animation(.easeOut(duration: 0.12), value: isRowHovered || isFocused)
     }
 }
 
-// MARK: - Switch, Segmented Control, Stepper
+// MARK: - View Modifiers, Segmented Control, Stepper
 
 extension View {
     /// Native macOS switch, tinted with the app accent.
@@ -386,6 +390,15 @@ extension View {
             .controlSize(.small)
             .tint(StillnessColor.accent)
             .labelsHidden()
+    }
+
+    func stillnessRowDivider(_ visible: Bool, leadingInset: CGFloat = 53, trailingInset: CGFloat = 14) -> some View {
+        overlay(alignment: .top) {
+            if visible {
+                StillnessDivider(leadingInset: leadingInset)
+                    .padding(.trailing, trailingInset)
+            }
+        }
     }
 }
 
@@ -478,12 +491,11 @@ struct StillnessStepper: View {
     }
 }
 
-// MARK: - Progress, Pills, Tiles
+// MARK: - Progress, Pills, Tiles, Site Rows
 
 struct StillnessProgressBar: View {
     let progress: Double
     var fill: Color = StillnessColor.accent
-    var height: CGFloat = 4
 
     var body: some View {
         let clamped = min(max(progress, 0), 1)
@@ -497,7 +509,7 @@ struct StillnessProgressBar: View {
                 }
             }
             .clipShape(Capsule())
-            .frame(height: height)
+            .frame(height: 4)
             .accessibilityHidden(true)
     }
 }
@@ -530,12 +542,8 @@ struct MonogramTile: View {
     var isDimmed: Bool = false
     var size: CGFloat = 28
 
-    private var letter: String {
-        domain.first.map { String($0).uppercased() } ?? "•"
-    }
-
     var body: some View {
-        Text(letter)
+        Text(domain.first.map { String($0).uppercased() } ?? "•")
             .font(.system(size: size * 0.43, weight: .semibold))
             .foregroundStyle(StillnessColor.ink2)
             .frame(width: size, height: size)
@@ -545,13 +553,48 @@ struct MonogramTile: View {
     }
 }
 
+/// Shared leading domain identity (letter tile + domain label) for website list rows.
+struct StillnessDomainLabel: View {
+    let domain: String
+    var isDimmed: Bool = false
+    var selectable: Bool = true
+
+    var body: some View {
+        HStack(spacing: 11) {
+            MonogramTile(domain: domain, isDimmed: isDimmed)
+            let label = Text(domain)
+                .font(StillnessFont.bodyMedium)
+                .foregroundStyle(StillnessColor.ink)
+                .opacity(isDimmed ? 0.45 : 1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if selectable {
+                label.textSelection(.enabled)
+            } else {
+                label
+            }
+        }
+    }
+}
+
 struct StillnessBrandBadge: View {
     var size: CGFloat = 26
 
+    @MainActor
+    private static let bundledImage: NSImage? = Bundle.main
+        .url(forResource: "FocuswardLogo", withExtension: "png")
+        .flatMap(NSImage.init(contentsOf:))
+
     var body: some View {
-        BrandMarkImage(size: size)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        if let image = Self.bundledImage {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -579,9 +622,7 @@ struct StillnessAddSiteRow: View {
                 .foregroundStyle(StillnessColor.ink)
                 .textFieldStyle(.plain)
                 .labelsHidden()
-                .onSubmit {
-                    if canSubmit { onSubmit() }
-                }
+                .onSubmit { if canSubmit { onSubmit() } }
 
             StillnessButton(title: "Add", kind: .soft, size: .small, isEnabled: canSubmit) {
                 if canSubmit { onSubmit() }
@@ -617,7 +658,6 @@ struct HoldProgressTracker: Equatable, Sendable {
     }
 
     var isHolding: Bool { pressStart != nil }
-
     var totalSeconds: Int { max(1, Int(duration.rounded())) }
 
     mutating func begin(at date: Date) {
@@ -630,26 +670,20 @@ struct HoldProgressTracker: Equatable, Sendable {
         let elapsed = max(0, date.timeIntervalSince(pressStart))
         if elapsed >= duration {
             self.pressStart = nil
-            self.hasCompleted = true
+            hasCompleted = true
             return .completed
         }
         let progress = min(max(elapsed / duration, 0), 1)
-        let remaining = max(0, duration - elapsed)
-        let secondsLeft = min(totalSeconds, max(1, Int(ceil(remaining))))
+        let secondsLeft = min(totalSeconds, max(1, Int(ceil(max(0, duration - elapsed)))))
         return .holding(progress: progress, secondsLeft: secondsLeft)
     }
 
     mutating func release(at date: Date) -> ReleaseOutcome {
         guard let pressStart else { return .ignored }
         self.pressStart = nil
-        if hasCompleted {
-            return .ignored
-        }
+        if hasCompleted { return .ignored }
         let elapsed = max(0, date.timeIntervalSince(pressStart))
-        if elapsed >= 0.5 && elapsed < duration {
-            return .aborted
-        }
-        return .ignored
+        return elapsed >= 0.5 && elapsed < duration ? .aborted : .ignored
     }
 }
 
@@ -659,67 +693,43 @@ struct StillnessHoldButton: View {
     private static let releaseDuration: TimeInterval = 0.2
 
     let idleTitle: String
-    let holdingTitle: (Int) -> String
+    var holdingTitle: (Int) -> String = { "Keep holding · \($0) s" }
     let duration: TimeInterval
     var compact: Bool = false
     var onAbort: (() -> Void)? = nil
     let onComplete: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var tracker: HoldProgressTracker
-    @State private var secondsLeft: Int
+    @State private var tracker: HoldProgressTracker?
+    @State private var secondsLeft: Int?
     @State private var holdTask: Task<Void, Never>?
     @State private var releaseFrom: Double = 0
     @State private var releaseStart: Date?
 
-    init(
-        idleTitle: String,
-        holdingTitle: @escaping (Int) -> String,
-        duration: TimeInterval,
-        compact: Bool = false,
-        onAbort: (() -> Void)? = nil,
-        onComplete: @escaping () -> Void
-    ) {
-        self.idleTitle = idleTitle
-        self.holdingTitle = holdingTitle
-        self.duration = duration
-        self.compact = compact
-        self.onAbort = onAbort
-        self.onComplete = onComplete
-        let initialTracker = HoldProgressTracker(duration: duration)
-        _tracker = State(initialValue: initialTracker)
-        _secondsLeft = State(initialValue: initialTracker.totalSeconds)
-    }
-
-    private var height: CGFloat { compact ? 28 : 38 }
-    private var horizontalPadding: CGFloat { compact ? 12 : 18 }
-    private var radius: CGFloat { compact ? StillnessRadius.button : StillnessRadius.largeButton }
-    private var labelFont: Font {
-        Font.system(size: compact ? 12 : 14, weight: .semibold).monospacedDigit()
-    }
+    private var isHolding: Bool { tracker?.isHolding ?? false }
     private var totalSeconds: Int { max(1, Int(duration.rounded())) }
+    private var displayedSecondsLeft: Int { secondsLeft ?? totalSeconds }
 
     var body: some View {
+        let radius = compact ? StillnessRadius.button : StillnessRadius.largeButton
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         // Hidden sizing envelope keeps the width fixed across idle, 2-digit, and 1-digit states.
         ZStack {
             Text(idleTitle).hidden()
             Text(holdingTitle(totalSeconds)).hidden()
-            Text(idleTitle)
-                .opacity(tracker.isHolding ? 0 : 1)
-            Text(holdingTitle(secondsLeft))
-                .opacity(tracker.isHolding ? 1 : 0)
+            Text(idleTitle).opacity(isHolding ? 0 : 1)
+            Text(holdingTitle(displayedSecondsLeft)).opacity(isHolding ? 1 : 0)
         }
-        .animation(.easeOut(duration: 0.12), value: tracker.isHolding)
-        .font(labelFont)
+        .animation(.easeOut(duration: 0.12), value: isHolding)
+        .font(Font.system(size: compact ? 12 : 14, weight: .semibold).monospacedDigit())
         .lineLimit(1)
         .foregroundStyle(StillnessColor.red)
-        .padding(.horizontal, horizontalPadding)
-        .frame(height: height)
+        .padding(.horizontal, compact ? 12 : 18)
+        .frame(height: compact ? 28 : 38)
         .background {
             ZStack(alignment: .leading) {
                 shape.fill(StillnessColor.redSoft)
-                TimelineView(.animation(paused: !tracker.isHolding && releaseStart == nil)) { context in
+                TimelineView(.animation(paused: !isHolding && releaseStart == nil)) { context in
                     Rectangle()
                         .fill(StillnessColor.redFill)
                         .scaleEffect(x: fillFraction(at: context.date), y: 1, anchor: .leading)
@@ -728,64 +738,44 @@ struct StillnessHoldButton: View {
             .clipShape(shape)
         }
         .overlay {
-            HoldMouseOverlay(
-                isHolding: tracker.isHolding,
-                onPressBegan: beginHold,
-                onPressEnded: cancelHold
-            )
+            HoldMouseOverlay(isHolding: isHolding, onPressBegan: beginHold, onPressEnded: cancelHold)
         }
-        .scaleEffect(tracker.isHolding ? 0.98 : 1)
-        .animation(StillnessMotion.press, value: tracker.isHolding)
+        .scaleEffect(isHolding ? 0.98 : 1)
+        .animation(StillnessMotion.press, value: isHolding)
         .contentShape(shape)
-        .onChange(of: duration) { _, newDuration in
-            if !tracker.isHolding {
-                tracker = HoldProgressTracker(duration: newDuration)
-                secondsLeft = tracker.totalSeconds
-            }
-        }
         .onDisappear {
             holdTask?.cancel()
             holdTask = nil
             releaseStart = nil
-            tracker = HoldProgressTracker(duration: duration)
-            secondsLeft = tracker.totalSeconds
+            tracker = nil
+            secondsLeft = nil
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(idleTitle)
-        .accessibilityValue(tracker.isHolding ? "\(secondsLeft) seconds left" : "")
+        .accessibilityValue(isHolding ? "\(displayedSecondsLeft) seconds left" : "")
         .accessibilityHint(
-            tracker.isHolding
+            isHolding
                 ? "Activate again to stop."
                 : "Starts a \(totalSeconds)-second hold. Activate again to stop before it finishes."
         )
         .accessibilityAddTraits(.isButton)
         // VoiceOver can't press and hold, so activating starts the same timed hold and activating again stops it.
         // The full wait still applies; this is an alternative input, not a shortcut.
-        .accessibilityAction {
-            toggleAccessibilityHold()
-        }
-        .accessibilityAction(named: tracker.isHolding ? "Stop holding" : "Start holding") {
-            toggleAccessibilityHold()
-        }
+        .accessibilityAction { toggleAccessibilityHold() }
+        .accessibilityAction(named: isHolding ? "Stop holding" : "Start holding") { toggleAccessibilityHold() }
     }
 
     private func toggleAccessibilityHold() {
-        if tracker.isHolding {
-            cancelHold()
-        } else {
-            beginHold()
-        }
+        isHolding ? cancelHold() : beginHold()
     }
 
     private func pressFraction(at date: Date) -> Double {
-        guard let start = tracker.pressStart else { return 0 }
+        guard let tracker, let start = tracker.pressStart else { return 0 }
         return min(max(date.timeIntervalSince(start) / tracker.duration, 0), 1)
     }
 
     private func fillFraction(at date: Date) -> Double {
-        if tracker.isHolding {
-            return pressFraction(at: date)
-        }
+        if isHolding { return pressFraction(at: date) }
         guard let releaseStart else { return 0 }
         let t = min(max(date.timeIntervalSince(releaseStart) / Self.releaseDuration, 0), 1)
         return releaseFrom * pow(1 - t, 3)
@@ -809,14 +799,16 @@ struct StillnessHoldButton: View {
                     cancelHold()
                     return
                 }
-                let outcome = tracker.tick(at: Date())
+                guard var current = tracker else { return }
+                let outcome = current.tick(at: Date())
+                tracker = current
                 switch outcome {
                 case .idle:
                     return
                 case .holding(_, let left):
                     secondsLeft = left
                 case .completed:
-                    secondsLeft = tracker.totalSeconds
+                    secondsLeft = nil
                     holdTask = nil
                     NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     onComplete()
@@ -832,21 +824,21 @@ struct StillnessHoldButton: View {
         holdTask = nil
         let now = Date()
         let drainFrom = pressFraction(at: now)
-        let outcome = tracker.release(at: now)
-        secondsLeft = tracker.totalSeconds
+        var outcome: HoldProgressTracker.ReleaseOutcome = .ignored
+        if var current = tracker {
+            outcome = current.release(at: now)
+            tracker = current
+        }
+        secondsLeft = nil
         if !reduceMotion && drainFrom > 0 {
             releaseFrom = drainFrom
             releaseStart = now
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(Int(Self.releaseDuration * 1_000) + 40))
-                if releaseStart == now {
-                    releaseStart = nil
-                }
+                if releaseStart == now { releaseStart = nil }
             }
         }
-        if outcome == .aborted {
-            onAbort?()
-        }
+        if outcome == .aborted { onAbort?() }
     }
 }
 
@@ -858,15 +850,14 @@ private struct HoldMouseOverlay: NSViewRepresentable {
 
     func makeNSView(context: Context) -> HoldPressNSView {
         let view = HoldPressNSView()
-        view.onPressBegan = onPressBegan
-        view.onPressEnded = onPressEnded
+        updateNSView(view, context: context)
         return view
     }
 
     func updateNSView(_ nsView: HoldPressNSView, context: Context) {
         nsView.onPressBegan = onPressBegan
         nsView.onPressEnded = onPressEnded
-        nsView.syncHoldingState(isHolding)
+        if !isHolding { nsView.isTrackingPress = false }
     }
 }
 
@@ -875,48 +866,32 @@ private final class HoldPressNSView: NSView {
 
     var onPressBegan: (() -> Void)?
     var onPressEnded: (() -> Void)?
+    var isTrackingPress = false
 
-    private var isTrackingPress = false
-
-    func syncHoldingState(_ isHolding: Bool) {
-        if !isHolding {
-            isTrackingPress = false
-        }
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
-        true
-    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         NotificationCenter.default.removeObserver(self)
-        if isTrackingPress {
-            endTracking()
-        }
+        endTrackingIfNeeded()
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window else { return }
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleCancelNotification),
-            name: NSWindow.didResignKeyNotification,
-            object: window
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleCancelNotification),
-            name: NSWindow.willCloseNotification,
-            object: window
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleCancelNotification),
-            name: NSApplication.didResignActiveNotification,
-            object: NSApp
-        )
+        let cancelNotifications: [(Notification.Name, AnyObject)] = [
+            (NSWindow.didResignKeyNotification, window),
+            (NSWindow.willCloseNotification, window),
+            (NSApplication.didResignActiveNotification, NSApp),
+        ]
+        for (name, object) in cancelNotifications {
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(handleCancelNotification),
+                name: name,
+                object: object
+            )
+        }
     }
 
     @objc private func handleCancelNotification(_ notification: Notification) {
@@ -924,39 +899,25 @@ private final class HoldPressNSView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        guard !event.modifierFlags.contains(.control) else { return }
-        guard !isTrackingPress else { return }
+        guard !event.modifierFlags.contains(.control), !isTrackingPress else { return }
         isTrackingPress = true
         onPressBegan?()
     }
 
-    override func rightMouseDown(with event: NSEvent) {
-        endTrackingIfNeeded()
-    }
-
-    override func otherMouseDown(with event: NSEvent) {
-        endTrackingIfNeeded()
-    }
+    override func rightMouseDown(with event: NSEvent) { endTrackingIfNeeded() }
+    override func otherMouseDown(with event: NSEvent) { endTrackingIfNeeded() }
+    override func mouseUp(with event: NSEvent) { endTrackingIfNeeded() }
 
     override func mouseDragged(with event: NSEvent) {
         guard isTrackingPress else { return }
         let point = convert(event.locationInWindow, from: nil)
-        let allowedRect = bounds.insetBy(dx: -Self.dragTolerance, dy: -Self.dragTolerance)
-        if !allowedRect.contains(point) {
-            endTracking()
+        if !bounds.insetBy(dx: -Self.dragTolerance, dy: -Self.dragTolerance).contains(point) {
+            endTrackingIfNeeded()
         }
-    }
-
-    override func mouseUp(with event: NSEvent) {
-        endTrackingIfNeeded()
     }
 
     private func endTrackingIfNeeded() {
         guard isTrackingPress else { return }
-        endTracking()
-    }
-
-    private func endTracking() {
         isTrackingPress = false
         onPressEnded?()
     }
