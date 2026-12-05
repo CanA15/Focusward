@@ -1,54 +1,56 @@
 # Focusward
 
-Focusward is a free, local-only website blocker for macOS. It supports Safari, Google Chrome, Arc, and Firefox. It adds deliberate friction between an impulse and a distracting website without a browser extension, server, account, or protected-system modification.
+Focusward is a free, local-only website blocker for macOS. It supports Safari, Google Chrome, Arc, and Firefox. It puts a short, deliberate pause between an impulse and a distracting website, without a browser extension, server, account, or protected-system modification.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-dark.png">
-    <img src="docs/images/focusward-light.png" alt="The Focusward window with a 45-minute session and four blocked websites" width="680">
+    <img src="docs/images/focusward-light.png" alt="The Focusward Block Session page with a 45-minute session and four blocked websites" width="680">
   </picture>
 </p>
 
 ## Features
 
-- Blocks configured websites in Safari, Google Chrome, Arc, and Firefox during timed sessions.
+- Blocks your chosen websites in Safari, Google Chrome, Arc, and Firefox during a timed Block Session.
 - Preset and custom session lengths up to 30 days.
 - Blocks Daily Limits websites all day. A break opens one website for a set length.
 - Gives each Daily Limits website a separate daily break time.
 - Starts a break only after a confirmation and a 5-second hold.
 - Resets daily break time at local midnight.
-- Local animated halftone Bosphorus shield page with automatic Light/Dark mode, reduced-motion support, and no remote resources.
+- A local blocked page with an animated Bosphorus halftone, automatic Light/Dark mode, reduced-motion support, and no remote resources.
 - Menu bar popover for starting sessions, monitoring countdowns, and ending active breaks quickly.
-- Ends a session early or turns off Daily Limits only after a confirmation and a 30-second hold.
+- Ends a session early or turns off Daily Limits only after a hold of 15, 30, or 60 seconds, which you choose before you start.
+- Local Statistics: focus hours, blocked visits, and how often you stayed blocked instead of unlocking.
 - Local session recovery after relaunching the app.
 - Local daily-limit recovery after relaunching the app.
+- Native Mac design with Light/Dark mode, VoiceOver labels, and Reduce Motion support.
 - Universal `arm64` and `x86_64` build.
 
 ## Screenshots
 
-### Focus Shield
+### Blocked page
 
-When you visit a blocked website, Focusward replaces the tab locally with an animated Bosphorus halftone shield that adapts to macOS Light and Dark appearance and shows your remaining countdown or Daily Limits break balance.
+When you visit a blocked website, Focusward replaces the tab with a local page. It shows an animated Bosphorus halftone, follows macOS Light and Dark appearance, and shows when the Block Session ends or how much Daily Limits break time is left.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-shield-dark.jpg">
-    <img src="docs/images/focusward-shield-light.jpg" alt="The Focusward Bosphorus halftone shield page blocking youtube.com" width="720">
+    <img src="docs/images/focusward-shield-light.jpg" alt="The Focusward blocked page for youtube.com over a Bosphorus halftone" width="720">
   </picture>
 </p>
 
 ### Daily Limits & Menu Bar
 
-Keep distracting websites blocked all day with separate per-site break allowances, and check or start sessions directly from the macOS menu bar.
+Keep distracting websites blocked all day with a separate break allowance for each website, and check or start a Block Session from the macOS menu bar.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-daily-limits-dark.png">
-    <img src="docs/images/focusward-daily-limits-light.png" alt="Focusward Daily Limits showing four websites and an active five-minute break" width="560">
+    <img src="docs/images/focusward-daily-limits-light.png" alt="Focusward Daily Limits showing four websites and a five-minute break in progress" width="560">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/focusward-menubar-dark.png">
-    <img src="docs/images/focusward-menubar-light.png" alt="Focusward menu bar popover with an active session countdown" width="230">
+    <img src="docs/images/focusward-menubar-light.png" alt="Focusward menu bar popover with a Block Session countdown" width="230">
   </picture>
 </p>
 
@@ -74,7 +76,7 @@ The script builds a universal Release app locally, verifies its code signature a
 
 To update, pull the latest source and run `./install.sh` again.
 
-Focusward does not quit during a focus session or while Daily Limits are on. Before you install or update, end the session and turn off Daily Limits.
+Focusward does not quit during a Block Session or while Daily Limits are on. Before you install or update, end the session and turn off Daily Limits.
 
 The first time Focusward checks Safari, Google Chrome, or Arc, macOS asks whether Focusward may control that browser. Choose **Allow**. If permission was denied, enable Focusward under **System Settings → Privacy & Security → Automation**.
 
@@ -106,6 +108,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   -destination 'platform=macOS' \
   test
 ```
+
+UI work follows the [design guide](docs/DESIGN.md), which covers colour, type, components, motion, accessibility, and wording. The shared tokens and components live in `Focusward/StillnessDesignSystem.swift`.
 
 Xcode's **Debug** and **Release** configurations are project settings and remain in the repository. Debug is used for development and tests; Release is optimized for installation. Generated apps and intermediate files under `build/` and `DerivedData/` are ignored by Git and can be deleted safely.
 

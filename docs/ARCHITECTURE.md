@@ -2,7 +2,7 @@
 
 ## Local-only rule
 
-Focusward must not require or contact a backend. The application bundle contains every visual resource, including the local shield page. The native target intentionally contains no networking implementation.
+Focusward must not require or contact a backend. The application bundle contains every visual resource, including the local blocked page. The native target intentionally contains no networking implementation.
 
 ## Enforcement flow
 
@@ -18,7 +18,7 @@ Focusward must not require or contact a backend. The application bundle contains
 
 ## Timed friction and hold-to-unlock
 
-To end a timed Block Session early or turn off Daily Limits, the user holds the unlock button continuously for the configured unlock friction delay (`15s`, `30s`, or `60s`, locked while either a Block Session or Daily Limits are active). Releasing early resets the linear progress fill and records a local Friction Save in Statistics. To start a Daily Limits break, the user selects a length and holds a button for 5 seconds. A long press has no keyboard equivalent, so a keyboard-only user cannot bypass the hold.
+To end a timed Block Session early or turn off Daily Limits, the user holds the unlock button continuously for the configured unlock friction delay (`15s`, `30s`, or `60s`, locked while either a Block Session or Daily Limits are active). Releasing early drains the linear progress fill and records a local friction save, shown as "Stayed blocked" in Statistics. To start a Daily Limits break, the user selects a length and holds a button for 5 seconds. VoiceOver users can start the same timed hold with an accessibility action and stop it by activating the button again; the full wait still applies, so no input method can skip it.
 
 While a timed session or Daily Limits are active, an ordinary quit is refused. A logout, restart, or shutdown can still quit Focusward.
 
@@ -39,6 +39,10 @@ Each rule also applies to its subdomains, so Daily Limits do not accept two rule
 When both features apply to the same website, a timed session has priority. The user cannot start a break on a website when a session rule overlaps the Daily Limits rule. A session start ends a break on a website when a session rule overlaps that website's rule, and Focusward charges only the time used.
 
 During a timed Block Session, the session block list and unlock friction delay are locked in the UI until the session ends or is unlocked via timed friction.
+
+## User interface
+
+The SwiftUI views use the shared tokens and components in `StillnessDesignSystem.swift` and contain no business logic; state and rules live in `FocuswardModel`. [DESIGN.md](DESIGN.md) records the rules for colour, type, components, motion, accessibility, and wording. `blocked.html` repeats the colour values because it cannot read the Swift tokens.
 
 ## Local Statistics
 
