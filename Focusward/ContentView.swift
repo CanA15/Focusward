@@ -10,15 +10,16 @@ struct ContentView: View {
     var body: some View {
         HStack(spacing: 0) {
             StillnessSidebar(selection: $selectedSection)
-                .frame(width: 240)
+                .frame(width: 212)
 
             Rectangle()
-                .fill(StillnessColor.cardSpecularBorder)
+                .fill(StillnessColor.line)
                 .frame(width: 1)
                 .ignoresSafeArea()
 
             ZStack {
-                StillnessWindowBackdrop()
+                StillnessColor.canvas
+                    .ignoresSafeArea()
 
                 Group {
                     switch activeSection {
@@ -77,53 +78,37 @@ private struct StillnessSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 24) {
-                // App Identity
-                HStack(spacing: 10) {
-                    StillnessBrandBadge(size: 32)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Focusward")
-                            .font(StillnessFont.titleMd)
-                            .foregroundStyle(StillnessColor.onSurface)
-                        Text("Focus Blocker")
-                            .font(StillnessFont.bodySm)
-                            .foregroundStyle(StillnessColor.onSurfaceVariant)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
+            HStack(spacing: 9) {
+                StillnessBrandBadge(size: 26)
+                Text("Focusward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .tracking(-0.14)
+                    .foregroundStyle(StillnessColor.ink)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 16)
 
-                // Workspace Navigation
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("WORKSPACE")
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(0.8)
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 4)
-
-                    ForEach(FocuswardSection.allCases) { section in
-                        SidebarNavItem(
-                            section: section,
-                            isSelected: activeSection == section
-                        ) {
-                            withAnimation(.easeOut(duration: 0.1)) {
-                                selection = section
-                            }
-                        }
+            VStack(alignment: .leading, spacing: 1) {
+                ForEach(Array(FocuswardSection.allCases.enumerated()), id: \.element) { index, section in
+                    // Switching sections is frequent and keyboard-driven, so it changes instantly.
+                    SidebarNavItem(
+                        section: section,
+                        shortcut: "⌘\(index + 1)",
+                        isSelected: activeSection == section
+                    ) {
+                        selection = section
                     }
                 }
             }
 
             Spacer(minLength: 16)
 
-            // Consistent single-line Protection Status footer card
-            ProtectionStatusCard(activeSection: activeSection)
+            SidebarStatus()
         }
-        .padding(.top, 38)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .padding(.top, 50)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(StillnessSidebarBackdrop())
     }
@@ -131,6 +116,7 @@ private struct StillnessSidebar: View {
 
 private struct SidebarNavItem: View {
     let section: FocuswardSection
+    let shortcut: String
     let isSelected: Bool
     let action: () -> Void
 
@@ -138,107 +124,86 @@ private struct SidebarNavItem: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: section.symbolName)
-                    .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(isSelected ? StillnessColor.onAccent : StillnessColor.accent)
                     .frame(width: 18)
                 Text(section.rawValue)
-                    .font(StillnessFont.labelLg)
+                    .font(StillnessFont.bodyMedium)
+                    .foregroundStyle(isSelected ? StillnessColor.onAccent : StillnessColor.ink)
                     .lineLimit(1)
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                Text(shortcut)
+                    .font(StillnessFont.caption)
+                    .foregroundStyle(isSelected ? StillnessColor.onAccent.opacity(0.7) : StillnessColor.ink3)
             }
-            .foregroundStyle(isSelected ? StillnessColor.primary : (isHovered ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
+            .frame(height: 30)
             .background {
-                let shape = RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous)
+                let shape = RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous)
                 if isSelected {
-                    shape
-                        .fill(StillnessColor.navSelectedFill)
-                        .overlay {
-                            shape.strokeBorder(StillnessColor.outlineVariant.opacity(0.7), lineWidth: 1)
-                        }
-                        .shadow(color: StillnessColor.cardShadow, radius: 3, y: 1)
+                    shape.fill(StillnessColor.accent)
                 } else if isHovered {
-                    shape.fill(StillnessColor.navHoverFill)
+                    shape.fill(StillnessColor.fill)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.standard, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-private struct ProtectionStatusCard: View {
+private struct SidebarStatus: View {
     @Environment(FocuswardModel.self) private var model
-    let activeSection: FocuswardSection
-
-    private var statusWord: String {
-        if model.isSessionActive {
-            return "Active"
-        }
-        if model.dailyLimits.isActive {
-            return "Tracking"
-        }
-        return "Ready"
-    }
 
     var body: some View {
-        StillnessCard(cornerRadius: StillnessRadius.md, padding: 12) {
-            TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Text("Protection Status")
-                            .font(StillnessFont.labelSm)
-                            .foregroundStyle(StillnessColor.onSurfaceVariant)
+        TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Circle()
+                    .fill(model.isProtectionActive ? StillnessColor.accent : StillnessColor.ink3)
+                    .frame(width: 7, height: 7)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(StillnessFont.bodySemibold)
+                        .foregroundStyle(StillnessColor.ink)
+                    if let detail = detail(at: context.date) {
+                        Text(detail)
+                            .font(StillnessFont.caption)
+                            .foregroundStyle(StillnessColor.ink2)
                             .lineLimit(1)
-                            .layoutPriority(1)
-
-                        Spacer(minLength: 4)
-
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(model.isProtectionActive ? StillnessColor.liveDot : StillnessColor.outline)
-                                .frame(width: 7, height: 7)
-                                .accessibilityHidden(true)
-                            Text(statusWord)
-                                .font(StillnessFont.labelSm)
-                                .foregroundStyle(model.isProtectionActive ? StillnessColor.secondary : StillnessColor.onSurfaceVariant)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
                     }
-
-                    Text(summaryText(at: context.date))
-                        .font(StillnessFont.bodySm.monospacedDigit())
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
                 }
+                Spacer(minLength: 0)
             }
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+        .overlay(alignment: .top) {
+            StillnessDivider()
         }
         .accessibilityElement(children: .combine)
     }
 
-    private func summaryText(at date: Date) -> String {
+    private var title: String {
+        if model.isSessionActive { return "Blocking" }
+        if model.dailyLimits.isActive { return "Limits on" }
+        return "Not blocking"
+    }
+
+    private func detail(at date: Date) -> String? {
         if model.isSessionActive {
-            let left = countdownText(seconds: model.sessionSecondsLeft(at: date))
-            return "\(countText(model.domains.count, singular: "website")) blocked · \(left) left"
+            return "\(countdownText(seconds: model.sessionSecondsLeft(at: date))) left"
         }
         if model.dailyLimits.isActive {
-            let active = model.dailyLimits.enabledSites.count
-            let reached = model.dailyLimits.reachedSitesCount
-            return "\(active) active \(active == 1 ? "limit" : "limits") · \(reached) reached"
+            return "\(model.dailyLimits.reachedSitesCount) used up today"
         }
-        switch activeSection {
-        case .dailyLimits:
-            return model.dailyLimits.sites.isEmpty ? "No daily limits set" : "All daily limits paused"
-        case .statistics:
-            let tracked = Set(model.domains).union(model.dailyLimits.enabledSites.map(\.domain)).count
-            return "\(countText(tracked, singular: "website")) tracked"
-        case .blockSession:
-            return "\(countText(model.domains.count, singular: "website")) selected"
-        }
+        return nil
     }
 }

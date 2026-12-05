@@ -3,11 +3,16 @@ import SwiftUI
 
 struct MenuBarContentView: View {
     @Environment(FocuswardModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let showMainWindow: () -> Void
     @State private var isConfirmingLimitsOff = false
 
     init(showMainWindow: @escaping () -> Void) {
         self.showMainWindow = showMainWindow
+    }
+
+    private var stateAnimation: Animation {
+        reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.2)
     }
 
     private var dailyLimitsToggleBinding: Binding<Bool> {
@@ -16,11 +21,11 @@ struct MenuBarContentView: View {
             set: { active in
                 if active {
                     isConfirmingLimitsOff = false
-                    withAnimation(.easeOut(duration: 0.15)) {
+                    withAnimation(stateAnimation) {
                         model.setDailyLimitsActive(true)
                     }
                 } else {
-                    withAnimation(.easeOut(duration: 0.15)) {
+                    withAnimation(stateAnimation) {
                         isConfirmingLimitsOff = true
                     }
                 }
@@ -38,15 +43,10 @@ struct MenuBarContentView: View {
         return Array(sorted.prefix(3))
     }
 
-    private var compactStartLabel: String {
-        let comps = FocusDuration.components(totalMinutes: model.selectedDurationMinutes)
-        if comps.hours > 0 && comps.minutes > 0 {
-            return "Start \(comps.hours)h \(comps.minutes)m"
-        }
-        if comps.hours > 0 {
-            return "Start \(comps.hours)h"
-        }
-        return "Start \(comps.minutes)m"
+    private var statusText: String {
+        if model.isSessionActive { return "Blocking" }
+        if model.dailyLimits.isActive { return "Limits on" }
+        return "Off"
     }
 
     var body: some View {
@@ -59,7 +59,7 @@ struct MenuBarContentView: View {
             StillnessDivider()
             footerSection
         }
-        .frame(width: 320)
+        .frame(width: 300)
         .background(StillnessPopoverBackdrop())
         .onChange(of: model.dailyLimits.isActive) { _, isActive in
             if !isActive {
@@ -68,80 +68,52 @@ struct MenuBarContentView: View {
         }
     }
 
-    // MARK: - Top App Header
+    // MARK: - Header
 
     private var headerSection: some View {
         HStack(spacing: 8) {
-            StillnessBrandBadge(size: 24)
+            StillnessBrandBadge(size: 22)
             Text("Focusward")
-                .font(StillnessFont.titleSm)
-                .foregroundStyle(StillnessColor.onSurface)
-
+                .font(StillnessFont.bodySemibold)
+                .foregroundStyle(StillnessColor.ink)
             Spacer()
-
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(model.isProtectionActive ? StillnessColor.liveDot : StillnessColor.outline)
-                    .frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
-                Text(model.isProtectionActive ? "Active" : "Ready")
-                    .font(StillnessFont.labelSm)
-                    .lineLimit(1)
-            }
-            .foregroundStyle(
-                model.isProtectionActive
-                    ? StillnessColor.onSecondaryContainer
-                    : StillnessColor.onSurfaceVariant
-            )
-            .padding(.horizontal, 9)
-            .padding(.vertical, 3)
-            .background(
-                model.isProtectionActive
-                    ? StillnessColor.secondaryContainer
-                    : StillnessColor.surfaceContainer,
-                in: Capsule()
-            )
+            StillnessStatusPill(text: statusText, isOn: model.isProtectionActive)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(StillnessColor.popoverHeaderFill)
     }
 
-    // MARK: - Block Session Section
+    // MARK: - Block Session
 
     private var sessionSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("BLOCK SESSION")
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(StillnessColor.onSurfaceVariant)
-
+                Text("Block Session")
                 Spacer()
-
-                Text("\(countText(model.domains.count, singular: "website")) \(model.isSessionActive ? "blocked" : "queued")")
-                    .font(StillnessFont.bodySm.monospacedDigit())
-                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                Text(countText(model.domains.count, singular: "website"))
             }
+            .font(StillnessFont.caption)
+            .foregroundStyle(StillnessColor.ink2)
 
             HStack(alignment: .center, spacing: 10) {
-                // Only the countdown text ticks; the Hold/Start button stays static and never shifts.
+                // Only the countdown ticks; the button beside it never moves.
                 TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
                     let remaining = model.isSessionActive
                         ? model.sessionSecondsLeft(at: context.date)
                         : model.selectedDurationMinutes * 60
-
                     Text(countdownText(seconds: remaining))
-                        .font(StillnessFont.monoHeadline)
-                        .foregroundStyle(StillnessColor.onSurface)
+                        .font(StillnessFont.clockSmall)
+                        .tracking(-0.5)
+                        .foregroundStyle(StillnessColor.ink)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if model.isSessionActive {
                     StillnessHoldButton(
-                        idleTitle: "Hold \(model.unlockFrictionDelay.label)",
-                        holdingTitle: { "\($0)s…" },
+                        idleTitle: "Hold \(model.unlockFrictionDelay.rawValue) s",
+                        holdingTitle: { "Keep holding · \($0) s" },
                         duration: model.unlockFrictionDelay.seconds,
                         compact: true,
                         onAbort: { model.recordFrictionSave() },
@@ -149,12 +121,13 @@ struct MenuBarContentView: View {
                             model.endSessionEarly()
                         }
                     )
-                    .fixedSize(horizontal: true, vertical: false)
+                    .fixedSize()
                 } else {
-                    StillnessPrimaryButton(
-                        title: compactStartLabel,
+                    StillnessButton(
+                        title: "Start \(shortDurationText(minutes: model.selectedDurationMinutes))",
                         icon: "play.fill",
-                        compact: true,
+                        kind: .primary,
+                        size: .small,
                         isEnabled: model.canStartSession
                     ) {
                         model.startSession()
@@ -162,51 +135,48 @@ struct MenuBarContentView: View {
                 }
             }
 
-            TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-                let progress = model.isSessionActive
-                    ? (model.sessionProgress(at: context.date) ?? 0)
-                    : 0
-                StillnessProgressBar(progress: progress, fill: StillnessColor.accent, height: 6)
-                    .opacity(model.isSessionActive ? 1 : 0.4)
+            if model.isSessionActive {
+                TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
+                    StillnessProgressBar(progress: model.sessionProgress(at: context.date) ?? 0)
+                }
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
-    // MARK: - Daily Limits Quick Toggle + Top Sites
+    // MARK: - Daily Limits
 
     private var dailyLimitsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("Daily Limits")
-                        .font(StillnessFont.labelMd)
-                        .foregroundStyle(StillnessColor.onSurface)
-
+                        .font(StillnessFont.bodySemibold)
+                        .foregroundStyle(StillnessColor.ink)
                     Text(dailyLimitsSubtitle)
-                        .font(StillnessFont.bodySm.monospacedDigit())
-                        .foregroundStyle(StillnessColor.onSurfaceVariant)
+                        .font(StillnessFont.caption)
+                        .foregroundStyle(StillnessColor.ink2)
                 }
 
                 Spacer()
 
-                Toggle("Toggle daily limits", isOn: dailyLimitsToggleBinding)
-                    .labelsHidden()
-                    .toggleStyle(StillnessToggleStyle())
+                Toggle("Daily Limits", isOn: dailyLimitsToggleBinding)
+                    .stillnessSwitch()
                     .disabled(!model.canActivateDailyLimits && !model.dailyLimits.isActive)
             }
 
             if isConfirmingLimitsOff && model.dailyLimits.isActive {
                 HStack(spacing: 8) {
                     StillnessHoldButton(
-                        idleTitle: "Hold \(model.unlockFrictionDelay.label) to Pause",
-                        holdingTitle: { "Holding… \($0)s" },
+                        idleTitle: "Hold \(model.unlockFrictionDelay.rawValue) s to turn off",
+                        holdingTitle: { "Keep holding · \($0) s" },
                         duration: model.unlockFrictionDelay.seconds,
                         compact: true,
                         onAbort: { model.recordFrictionSave() },
                         onComplete: {
                             isConfirmingLimitsOff = false
-                            withAnimation(.easeOut(duration: 0.15)) {
+                            withAnimation(stateAnimation) {
                                 model.setDailyLimitsActive(false)
                             }
                         }
@@ -214,41 +184,41 @@ struct MenuBarContentView: View {
 
                     Spacer(minLength: 4)
 
-                    Button("Cancel") {
-                        withAnimation(.easeOut(duration: 0.15)) {
+                    StillnessButton(title: "Cancel", size: .small) {
+                        withAnimation(stateAnimation) {
                             isConfirmingLimitsOff = false
                         }
                     }
-                    .buttonStyle(.plain)
-                    .font(StillnessFont.labelSm)
-                    .foregroundStyle(StillnessColor.onSurfaceVariant)
                 }
-                .padding(.top, 2)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
             }
 
             if !topDailySites.isEmpty {
-                VStack(spacing: 6) {
-                    ForEach(topDailySites) { site in
-                        PopoverSiteRow(
-                            site: site,
-                            masterActive: model.dailyLimits.isActive
-                        )
+                VStack(spacing: 0) {
+                    ForEach(Array(topDailySites.enumerated()), id: \.element.id) { index, site in
+                        PopoverSiteRow(site: site, masterActive: model.dailyLimits.isActive)
+                            .overlay(alignment: .top) {
+                                if index > 0 {
+                                    StillnessDivider()
+                                }
+                            }
                     }
                 }
-                .opacity(model.dailyLimits.isActive ? 1 : 0.55)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 
     private var dailyLimitsSubtitle: String {
-        if model.dailyLimits.sites.isEmpty {
-            return "No websites configured"
+        let limits = model.dailyLimits
+        if limits.sites.isEmpty {
+            return "No websites yet"
         }
-        if !model.dailyLimits.isActive {
-            return "Limits paused"
+        if !limits.isActive {
+            return "Off"
         }
-        return "\(model.dailyLimits.enabledSites.count) active · \(model.dailyLimits.reachedSitesCount) reached"
+        return "\(countText(limits.enabledSites.count, singular: "website")) limited · \(limits.reachedSitesCount) used up"
     }
 
     private func sitePriorityRank(_ site: DailyLimitSite) -> Int {
@@ -258,32 +228,19 @@ struct MenuBarContentView: View {
         return 3
     }
 
-    // MARK: - Footer Actions
+    // MARK: - Footer
 
     private var footerSection: some View {
-        VStack(spacing: 2) {
-            PopoverFooterButton(
-                title: "Open Focusward…",
-                icon: "arrow.up.forward.square",
-                shortcut: "⌘O",
-                emphasize: true,
-                action: showMainWindow
-            )
-            .keyboardShortcut("o", modifiers: .command)
+        VStack(spacing: 0) {
+            PopoverFooterButton(title: "Open Focusward", shortcut: "⌘O", action: showMainWindow)
+                .keyboardShortcut("o", modifiers: .command)
 
-            PopoverFooterButton(
-                title: "Quit Focusward",
-                icon: "power",
-                shortcut: "⌘Q",
-                emphasize: false
-            ) {
+            PopoverFooterButton(title: "Quit Focusward", shortcut: "⌘Q") {
                 NSApp.terminate(nil)
             }
             .keyboardShortcut("q", modifiers: .command)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(StillnessColor.popoverHeaderFill)
+        .padding(5)
     }
 }
 
@@ -296,72 +253,59 @@ private struct PopoverSiteRow: View {
     var body: some View {
         HStack {
             Text(site.domain)
-                .font(StillnessFont.monoSm)
-                .foregroundStyle(StillnessColor.onSurface)
+                .foregroundStyle(StillnessColor.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
 
             Spacer(minLength: 8)
 
             if !isEffectivelyActive {
-                Text("Paused")
-                    .font(StillnessFont.monoSm)
-                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                Text(masterActive ? "Paused" : "Off")
+                    .foregroundStyle(StillnessColor.ink3)
             } else if let activeBreak = site.activeBreak {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(countdownText(seconds: activeBreak.secondsLeft(at: context.date)))
-                        .font(StillnessFont.monoSm.weight(.medium))
-                        .foregroundStyle(StillnessColor.secondary)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(StillnessColor.accent)
                 }
             } else if site.isReached {
-                Text("Reached")
-                    .font(StillnessFont.monoSm.weight(.medium))
-                    .foregroundStyle(StillnessColor.error)
+                Text("Used up")
+                    .fontWeight(.medium)
+                    .foregroundStyle(StillnessColor.red)
             } else {
                 Text("\(site.remainingMinutes)m left")
-                    .font(StillnessFont.monoSm)
-                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                    .foregroundStyle(StillnessColor.ink2)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous)
-                .fill(StillnessColor.surfaceContainerLow.opacity(0.8))
-        )
+        .font(StillnessFont.caption)
+        .padding(.vertical, 5)
     }
 }
 
 private struct PopoverFooterButton: View {
     let title: String
-    let icon: String
     let shortcut: String
-    let emphasize: Bool
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(isHovered ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
-                    .frame(width: 16)
+            HStack {
                 Text(title)
-                    .font(StillnessFont.labelMd)
-                    .foregroundStyle(emphasize || isHovered ? StillnessColor.onSurface : StillnessColor.onSurfaceVariant)
+                    .font(StillnessFont.bodyMedium)
+                    .foregroundStyle(isHovered ? StillnessColor.onAccent : StillnessColor.ink)
                 Spacer()
                 Text(shortcut)
-                    .font(StillnessFont.monoSm)
-                    .foregroundStyle(StillnessColor.onSurfaceVariant)
+                    .font(StillnessFont.caption)
+                    .foregroundStyle(isHovered ? StillnessColor.onAccent.opacity(0.75) : StillnessColor.ink3)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
             .background(
-                RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous)
-                    .fill(isHovered ? StillnessColor.surfaceContainer : .clear)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHovered ? StillnessColor.accent : .clear)
             )
-            .contentShape(RoundedRectangle(cornerRadius: StillnessRadius.sm, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

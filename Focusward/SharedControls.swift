@@ -54,3 +54,22 @@ func shortTimeText(for date: Date) -> String {
 func countText(_ count: Int, singular: String) -> String {
     "\(count) \(singular)\(count == 1 ? "" : "s")"
 }
+
+/// Compact duration such as "45m", "1h 30m", or "2h".
+func shortDurationText(minutes: Int) -> String {
+    let components = FocusDuration.components(totalMinutes: max(0, minutes))
+    if components.hours > 0 && components.minutes > 0 {
+        return "\(components.hours)h \(components.minutes)m"
+    }
+    if components.hours > 0 {
+        return "\(components.hours)h"
+    }
+    return "\(components.minutes)m"
+}
+
+/// Clock time for today, or date and time when the moment falls on another day.
+func untilText(for date: Date) -> String {
+    Calendar.current.isDateInToday(date)
+        ? shortTimeText(for: date)
+        : date.formatted(date: .abbreviated, time: .shortened)
+}
