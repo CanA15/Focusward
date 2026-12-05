@@ -20,8 +20,8 @@ final class BundleResourcesTests: XCTestCase {
         let html = try String(contentsOf: url, encoding: .utf8)
 
         XCTAssertTrue(html.contains("Open Focusward to take a break."))
-        XCTAssertTrue(html.contains("No break time left today"))
-        XCTAssertTrue(html.contains("You can take a break after the focus session ends."))
+        XCTAssertTrue(html.contains("Used up today"))
+        XCTAssertTrue(html.contains("You can take a break after the Block Session ends."))
     }
 
     func testShieldPageAvoidsInnerHTMLAndGuardsInvalidEnd() throws {

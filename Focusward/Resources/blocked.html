@@ -6,53 +6,59 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
   <title>Blocked by Focusward</title>
   <style>
-    /* Palette and hairlines harmonize with the Bosphorus halftone in both Light and Dark modes. */
+    /* Colours follow docs/DESIGN.md: the icon blue is the only accent; text uses ink and ink2. */
     :root {
       color-scheme: light dark;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", sans-serif;
       font-size: 16px;
-      --page: #fef1f4;
-      --surface: rgba(254, 248, 251, 0.66);
-      --surface-border: rgba(46, 12, 92, 0.14);
+      --page: #f2f2f5;
+      --surface: rgba(255, 255, 255, 0.74);
+      --surface-border: rgba(0, 0, 0, 0.085);
       --surface-shadow:
-        0 24px 54px -18px rgba(34, 8, 72, 0.22),
-        0 4px 14px -4px rgba(34, 8, 72, 0.08),
+        0 24px 54px -18px rgba(10, 30, 80, 0.22),
+        0 4px 14px -4px rgba(10, 30, 80, 0.08),
         0 1px 0 rgba(255, 255, 255, 0.78) inset;
-      --rule: rgba(46, 12, 92, 0.11);
-      --text: #1b0736;
-      --secondary: #5a4475;
-      --muted: #765f92;
-      --pill-bg: rgba(46, 12, 92, 0.06);
-      --button-bg: #210842;
-      --button-bg-hover: #331061;
-      --button-fg: #fff8fb;
-      --button-shadow: 0 6px 16px -6px rgba(33, 8, 66, 0.45);
-      --dot-active: #15803d;
-      --dot-glow: 0 0 0 2px rgba(21, 128, 61, 0.16);
-      --dot-idle: rgba(46, 12, 92, 0.30);
+      --rule: rgba(0, 0, 0, 0.085);
+      --text: #1d1d1f;
+      --secondary: #6e6e73;
+      --muted: #6e6e73;
+      --pill-bg: rgba(20, 99, 255, 0.10);
+      --pill-fg: #1463ff;
+      --pill-idle-bg: rgba(0, 0, 0, 0.05);
+      --button-bg: #1463ff;
+      --button-bg-hover: #0f56e6;
+      --button-fg: #ffffff;
+      --button-shadow: 0 6px 16px -6px rgba(20, 99, 255, 0.45);
+      --dot-active: #1463ff;
+      --dot-idle: #aeaeb2;
+      --red: #d92d20;
+      --red-soft: rgba(217, 45, 32, 0.09);
     }
 
     @media (prefers-color-scheme: dark) {
       :root {
-        --page: #0b0415;
-        --surface: rgba(16, 7, 30, 0.68);
-        --surface-border: rgba(225, 205, 255, 0.14);
+        --page: #1a1a1c;
+        --surface: rgba(31, 31, 33, 0.74);
+        --surface-border: rgba(255, 255, 255, 0.085);
         --surface-shadow:
           0 28px 64px -16px rgba(4, 1, 10, 0.65),
           0 4px 16px -4px rgba(4, 1, 10, 0.35),
           0 1px 0 rgba(255, 255, 255, 0.12) inset;
-        --rule: rgba(225, 205, 255, 0.11);
-        --text: #f7f2fc;
-        --secondary: rgba(232, 218, 248, 0.74);
-        --muted: rgba(220, 204, 242, 0.54);
-        --pill-bg: rgba(225, 205, 255, 0.08);
-        --button-bg: #f5eefc;
-        --button-bg-hover: #ffffff;
-        --button-fg: #150629;
+        --rule: rgba(255, 255, 255, 0.085);
+        --text: #f5f5f7;
+        --secondary: #a1a1a6;
+        --muted: #a1a1a6;
+        --pill-bg: rgba(77, 141, 255, 0.18);
+        --pill-fg: #4d8dff;
+        --pill-idle-bg: rgba(255, 255, 255, 0.075);
+        --button-bg: #4d8dff;
+        --button-bg-hover: #6a9fff;
+        --button-fg: #ffffff;
         --button-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.55);
-        --dot-active: #30d158;
-        --dot-glow: 0 0 8px rgba(48, 209, 88, 0.55);
-        --dot-idle: rgba(235, 224, 248, 0.30);
+        --dot-active: #4d8dff;
+        --dot-idle: #5a5a5e;
+        --red: #ff6b61;
+        --red-soft: rgba(255, 107, 97, 0.15);
       }
     }
 
@@ -94,7 +100,7 @@
       width: min(27rem, 100%);
       display: grid;
       pointer-events: auto;
-      animation: rise .4s cubic-bezier(.2, .8, .2, 1) both;
+      animation: rise .3s cubic-bezier(.23, 1, .32, 1) both;
     }
 
     .card {
@@ -102,7 +108,7 @@
       justify-items: start;
       text-align: left;
       padding: 1.45rem 1.7rem 1.35rem;
-      border-radius: 22px;
+      border-radius: 16px;
       background: var(--surface);
       backdrop-filter: blur(24px) saturate(1.2);
       -webkit-backdrop-filter: blur(24px) saturate(1.2);
@@ -149,9 +155,9 @@
       padding: 0.26rem 0.65rem;
       border-radius: 999px;
       background: var(--pill-bg);
-      color: var(--secondary);
+      color: var(--pill-fg);
       font-size: 0.74rem;
-      font-weight: 500;
+      font-weight: 600;
       letter-spacing: -0.005em;
       white-space: nowrap;
       flex-shrink: 0;
@@ -163,12 +169,24 @@
       flex-shrink: 0;
       border-radius: 50%;
       background: var(--dot-active);
-      box-shadow: var(--dot-glow);
+    }
+
+    .finished .status {
+      background: var(--pill-idle-bg);
+      color: var(--secondary);
     }
 
     .finished .dot {
       background: var(--dot-idle);
-      box-shadow: none;
+    }
+
+    .used-up .status {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+
+    .used-up .dot {
+      background: var(--red);
     }
 
     h1 {
@@ -238,7 +256,7 @@
       align-items: center;
       justify-content: center;
       padding: 0.6rem 1.3rem;
-      border-radius: 999px;
+      border-radius: 10px;
       background: var(--button-bg);
       color: var(--button-fg);
       font-size: 0.84rem;
@@ -246,16 +264,21 @@
       letter-spacing: -0.01em;
       text-decoration: none;
       box-shadow: var(--button-shadow);
-      transition: background .16s ease, transform .16s ease;
+      transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1);
     }
 
-    a.cta:hover {
-      background: var(--button-bg-hover);
-      transform: translateY(-1px);
+    @media (hover: hover) and (pointer: fine) {
+      a.cta:hover {
+        background: var(--button-bg-hover);
+      }
+    }
+
+    a.cta:active {
+      transform: scale(0.97);
     }
 
     a.cta:focus-visible {
-      outline: 2px solid var(--text);
+      outline: 2px solid var(--button-bg);
       outline-offset: 3px;
     }
 
@@ -305,11 +328,11 @@
       <section class="card" id="card">
         <div class="header">
           <span class="brand"><img src="FocuswardLogo.png" alt="" class="logo" width="256" height="256">Focusward</span>
-          <p class="status"><span class="dot" aria-hidden="true"></span><span id="status">Focus session active</span></p>
+          <p class="status"><span class="dot" aria-hidden="true"></span><span id="status">Blocking</span></p>
         </div>
 
         <h1 id="host">This website</h1>
-        <p class="reason" id="reason">is blocked during your focus session.</p>
+        <p class="reason" id="reason">is blocked until your Block Session ends.</p>
 
         <div class="timer-block">
           <p class="timer" id="timer" role="timer">--:--</p>
@@ -356,7 +379,7 @@
           clearInterval(timerInterval);
           timerInterval = null;
         }
-        card.classList.remove("daily", "finished");
+        card.classList.remove("daily", "finished", "used-up");
 
         const params = new URLSearchParams(location.hash.slice(1));
         const rawEnd = Number(params.get("end"));
@@ -369,8 +392,8 @@
 
         hostEl.textContent = host || "This website";
         document.title = host ? `${host} is blocked` : "Blocked by Focusward";
-        status.textContent = "Focus session active";
-        reason.textContent = "is blocked during your focus session.";
+        status.textContent = "Blocking";
+        reason.textContent = "is blocked until your Block Session ends.";
         timer.textContent = "--:--";
         ends.textContent = "\u00A0";
         message.textContent = "Stay with what matters. The website opens again when the session ends.";
@@ -382,16 +405,17 @@
           card.classList.add("daily");
           reason.textContent = "is blocked by Daily Limits.";
           if (hasBreakTime) {
-            status.textContent = "Daily Limits active";
+            status.textContent = "Limits on";
             timer.textContent = `${breakMinutesLeft} min`;
             ends.textContent = "of break time left today";
             message.textContent = isBreakBlockedBySession
-              ? "You can take a break after the focus session ends."
+              ? "You can take a break after the Block Session ends."
               : "Open Focusward to take a break.";
           } else {
-            status.textContent = "No break time left today";
-            ends.textContent = "Break time resets at midnight";
-            message.textContent = "You used all break time for this website today.";
+            card.classList.add("used-up");
+            status.textContent = "Used up today";
+            ends.textContent = "Back tomorrow";
+            message.textContent = "You used all of today's time for this website.";
           }
         } else if (hasValidEnd) {
           const endDate = new Date(end);
@@ -437,23 +461,23 @@
           mode: 1.0,
           contrast: 1.22,
           gamma: 0.92,
-          baseDark:  [0.155, 0.030, 0.335],
-          baseMid:   [0.440, 0.170, 0.675],
-          baseLight: [0.996, 0.946, 0.958],
-          hoverDark: [0.360, 0.040, 0.280],
-          hoverMid:  [0.840, 0.220, 0.480],
-          hoverLight:[1.000, 0.968, 0.920],
+          baseDark:  [0.035, 0.125, 0.360],
+          baseMid:   [0.110, 0.370, 0.880],
+          baseLight: [0.949, 0.957, 0.976],
+          hoverDark: [0.020, 0.170, 0.520],
+          hoverMid:  [0.302, 0.553, 1.000],
+          hoverLight:[0.900, 0.935, 1.000],
         },
         dark: {
           mode: 0.0,
           contrast: 1.12,
           gamma: 1.48,
-          baseDark:  [0.042, 0.014, 0.082],
-          baseMid:   [0.225, 0.095, 0.375],
-          baseLight: [0.760, 0.675, 0.875],
-          hoverDark: [0.075, 0.018, 0.095],
-          hoverMid:  [0.490, 0.145, 0.410],
-          hoverLight:[0.950, 0.785, 0.860],
+          baseDark:  [0.030, 0.036, 0.062],
+          baseMid:   [0.085, 0.215, 0.520],
+          baseLight: [0.640, 0.740, 0.940],
+          hoverDark: [0.040, 0.075, 0.160],
+          hoverMid:  [0.200, 0.420, 0.880],
+          hoverLight:[0.820, 0.880, 1.000],
         },
       };
 
