@@ -45,7 +45,7 @@ final class FocuswardModelTests: XCTestCase {
 
     func testScanErrorInOneBrowserDoesNotStopRedirectsInOtherBrowsers() async throws {
         let permissionError =
-            "Permission was denied. Allow Focusward to control Google Chrome in Privacy & Security → Automation."
+            "Google Chrome: Permission denied. Allow Focusward in System Settings → Privacy & Security → Automation."
         let browsers = FakeBrowsers(
             tabs: [
                 BrowserTabSnapshot(
@@ -86,7 +86,7 @@ final class FocuswardModelTests: XCTestCase {
         let redirects = await browsers.redirects
         XCTAssertEqual(redirects.map(\.browser), [.firefox])
         XCTAssertEqual(model.redirectedTabCount, 1)
-        XCTAssertEqual(model.automationMessage, "Arc automation failed: Redirect failed")
+        XCTAssertEqual(model.automationMessage, "Arc: Redirect failed")
     }
 
     func testDailyLimitsRedirectTheBlockedTabs() async throws {
@@ -236,8 +236,7 @@ final class FocuswardModelTests: XCTestCase {
         defaults.set(unreadable, forKey: "dailyLimits")
 
         let model = makeModel(browsers: FakeBrowsers(urls: []), store: SessionStore(defaults: defaults))
-        XCTAssertEqual(
-            model.dailyLimitsMessage, "Focusward could not read the saved Daily Limits. It kept a copy of the data.")
+        XCTAssertEqual(model.dailyLimitsMessage, "Couldn't read saved Daily Limits. A backup was kept.")
 
         XCTAssertTrue(model.addDailySite("youtube.com"))
 
@@ -344,7 +343,9 @@ final class FocuswardModelTests: XCTestCase {
         model.startSession()
         XCTAssertEqual(model.sessionEnd, firstEnd)
     }
+}
 
+extension FocuswardModelTests {
     func testCompleteSessionIfExpiredFinishesSessionIndependentlyOfBrowserScan() throws {
         var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
         let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { currentTime })
@@ -534,7 +535,9 @@ final class FocuswardModelTests: XCTestCase {
         currentTime = start.addingTimeInterval(20 * 60)
         model.handleSystemSleep(at: currentTime)
         XCTAssertEqual(model.sessionFocusedSeconds(at: start.addingTimeInterval(45 * 60)), 20 * 60)
-        XCTAssertEqual(model.statisticsSummary(for: .today, at: start.addingTimeInterval(45 * 60)).totalFocusSeconds, 20 * 60, accuracy: 0.1)
+        XCTAssertEqual(
+            model.statisticsSummary(for: .today, at: start.addingTimeInterval(45 * 60)).totalFocusSeconds, 20 * 60,
+            accuracy: 0.1)
 
         currentTime = start.addingTimeInterval(60 * 60)
         model.handleSystemWake(at: currentTime)
@@ -581,7 +584,8 @@ final class FocuswardModelTests: XCTestCase {
         // Waking while running produces the same awake total and badge duration.
         expiredModel.handleSystemWake(at: wakeTime)
         XCTAssertFalse(expiredModel.isSessionActive)
-        XCTAssertEqual(expiredModel.statisticsSummary(for: .today, at: wakeTime).totalFocusSeconds, 15 * 60, accuracy: 0.1)
+        XCTAssertEqual(
+            expiredModel.statisticsSummary(for: .today, at: wakeTime).totalFocusSeconds, 15 * 60, accuracy: 0.1)
         XCTAssertEqual(expiredModel.lastCompletedSessionMinutes, 15)
     }
 

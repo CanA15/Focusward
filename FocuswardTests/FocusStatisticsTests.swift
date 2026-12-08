@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class FocusStatisticsTests: XCTestCase {
@@ -41,8 +42,10 @@ final class FocusStatisticsTests: XCTestCase {
         let yesterday = try date(2026, 8, 26, 10, 0)
         let priorWeekDay = try date(2026, 8, 18, 10, 0)
 
-        stats.recordFocusSession(from: priorWeekDay, to: priorWeekDay.addingTimeInterval(2 * 3_600), completed: true, calendar: calendar)
-        stats.recordFocusSession(from: yesterday, to: yesterday.addingTimeInterval(3 * 3_600), completed: true, calendar: calendar)
+        stats.recordFocusSession(
+            from: priorWeekDay, to: priorWeekDay.addingTimeInterval(2 * 3_600), completed: true, calendar: calendar)
+        stats.recordFocusSession(
+            from: yesterday, to: yesterday.addingTimeInterval(3 * 3_600), completed: true, calendar: calendar)
         stats.recordFocusSession(from: today.addingTimeInterval(-3_600), to: today, completed: true, calendar: calendar)
         stats.recordBlockedAttempt(domain: "x.com", at: today, calendar: calendar)
         stats.recordBlockedAttempt(domain: "x.com", at: yesterday, calendar: calendar)
@@ -92,9 +95,11 @@ final class FocusStatisticsTests: XCTestCase {
                     blockedAttemptsByDomain: ["x.com": 2],
                     savedSecondsByDomain: ["x.com": 54_000],
                     frictionSaves: 1
-                ),
+                )
             ],
-            openBlockedSpans: ["x.com": LegacyBlockedSpan(since: since, until: since.addingTimeInterval(600), source: "session")]
+            openBlockedSpans: [
+                "x.com": LegacyBlockedSpan(since: since, until: since.addingTimeInterval(600), source: "session")
+            ]
         )
 
         let decoded = try PropertyListDecoder().decode(
@@ -177,7 +182,7 @@ final class FocusStatisticsTests: XCTestCase {
     func testRejectsImpossibleCalendarDatesCapsDecodedRecordsAndHandlesNonFiniteFormatting() throws {
         var manyRecords: [String: DailyStatisticsRecord] = [:]
         let start = try date(2026, 1, 1, 10, 0)
-        for offset in 0 ..< 120 {
+        for offset in 0..<120 {
             let day = try XCTUnwrap(calendar.date(byAdding: .day, value: offset, to: start))
             manyRecords[FocusStatistics.dayKey(for: day, calendar: calendar)] = DailyStatisticsRecord(frictionSaves: 1)
         }
@@ -243,7 +248,9 @@ final class FocusStatisticsTests: XCTestCase {
         XCTAssertEqual(stats.dailyRecords["2026-08-30"]?.frictionSaves, 1)
         XCTAssertEqual(stats.dailyRecords["2026-08-27"]?.focusedSeconds ?? 0, 25 * 60, accuracy: 0.1)
     }
+}
 
+extension FocusStatisticsTests {
     func testSummaryIncludesExpiredActiveSessionWithoutDroppingOrOvercounting() throws {
         let stats = FocusStatistics()
         let start = try date(2026, 8, 27, 10, 0)
@@ -277,7 +284,8 @@ final class FocusStatisticsTests: XCTestCase {
         let priorMonth = try date(2026, 7, 15, 10, 0)
 
         // Prior focus below the 30-minute baseline yields nil trend.
-        stats.recordFocusSession(from: priorWeek, to: priorWeek.addingTimeInterval(20 * 60), completed: false, calendar: calendar)
+        stats.recordFocusSession(
+            from: priorWeek, to: priorWeek.addingTimeInterval(20 * 60), completed: false, calendar: calendar)
         stats.recordFocusSession(from: today.addingTimeInterval(-3_600), to: today, completed: true, calendar: calendar)
         XCTAssertNil(stats.summary(for: .sevenDays, asOf: today, calendar: calendar).focusTrendPercent)
 
@@ -315,7 +323,7 @@ final class FocusStatisticsTests: XCTestCase {
     func testTrendProratesPriorWindowFinalDayByElapsedDayFraction() throws {
         var stats = FocusStatistics()
         // 2h on each of the 7 prior days (Aug 14..Aug 20) and 6 completed current days (Aug 21..Aug 26), plus 1h today by noon.
-        for day in 14 ... 26 {
+        for day in 14...26 {
             let start = try date(2026, 8, day, 10, 0)
             stats.recordFocusSession(
                 from: start,
@@ -353,7 +361,7 @@ final class FocusStatisticsTests: XCTestCase {
         ]
 
         for (domain, count) in attemptsByDomain {
-            for _ in 0 ..< count {
+            for _ in 0..<count {
                 stats.recordBlockedAttempt(domain: domain, at: today, calendar: calendar)
             }
         }
@@ -456,7 +464,9 @@ final class FocusStatisticsTests: XCTestCase {
         }
         let multiSummary = multi.summary(for: .today, asOf: try date(2026, 8, 27, 18, 0), calendar: calendar)
         XCTAssertEqual(FocusStatistics.formatFocusDuration(multiSummary.totalFocusSeconds), "2h 15m")
-        XCTAssertEqual([multiSummary.bars[2].valueLabel, multiSummary.bars[3].valueLabel, multiSummary.bars[4].valueLabel], ["45m", "45m", "45m"])
+        XCTAssertEqual(
+            [multiSummary.bars[2].valueLabel, multiSummary.bars[3].valueLabel, multiSummary.bars[4].valueLabel],
+            ["45m", "45m", "45m"])
     }
 
     func testExcludesSleepPausesAndCreditsCompletionToTheDayOfLastAwakeSegment() throws {
@@ -474,7 +484,8 @@ final class FocusStatisticsTests: XCTestCase {
 
         // A sub-millisecond segment starting at exact midnight still credits today, not yesterday.
         let midnight = try date(2026, 8, 28, 0, 0)
-        stats.recordFocusSession(from: midnight, to: midnight.addingTimeInterval(0.0005), completed: true, calendar: calendar)
+        stats.recordFocusSession(
+            from: midnight, to: midnight.addingTimeInterval(0.0005), completed: true, calendar: calendar)
         XCTAssertEqual(stats.dailyRecords["2026-08-28"]?.completedSessions, 1)
         XCTAssertEqual(stats.dailyRecords["2026-08-27"]?.completedSessions, 1)
 

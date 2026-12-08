@@ -63,7 +63,6 @@ enum FocuswardSection: String, CaseIterable, Identifiable {
 }
 
 private struct StillnessSidebar: View {
-    @Environment(FocuswardModel.self) private var model
     @Binding var selection: FocuswardSection?
 
     private var activeSection: FocuswardSection { selection ?? .blockSession }
@@ -186,7 +185,12 @@ private struct SidebarStatus: View {
 
     private func detail(at date: Date) -> String? {
         if model.isSessionActive { return "\(countdownText(seconds: model.sessionSecondsLeft(at: date))) left" }
-        if model.dailyLimits.isActive { return "\(model.dailyLimits.reachedSitesCount) used up today" }
+        if model.dailyLimits.isActive {
+            let reached = model.dailyLimits.reachedSitesCount
+            return reached > 0
+                ? "\(reached) used up today"
+                : "\(countText(model.dailyLimits.enabledSites.count, singular: "website")) limited"
+        }
         return nil
     }
 }

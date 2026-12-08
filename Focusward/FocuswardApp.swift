@@ -21,7 +21,11 @@ struct FocuswardApp: App {
                 .environment(model)
         } label: {
             Image(model.isProtectionActive ? "MenuBarIconOn" : "MenuBarIconOff")
-                .accessibilityLabel(model.isProtectionActive ? "Focusward, protection on" : "Focusward, protection off")
+                .accessibilityLabel(
+                    model.isSessionActive
+                        ? "Focusward, blocking"
+                        : (model.dailyLimits.isActive ? "Focusward, limits on" : "Focusward, not blocking")
+                )
         }
         .menuBarExtraStyle(.window)
     }

@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class BrowserAutomationTests: XCTestCase {
@@ -44,7 +45,7 @@ final class BrowserAutomationTests: XCTestCase {
                     browser: .safari,
                     target: .windowTab(windowIndex: 1, tabIndex: 3),
                     url: "https://youtube.com"
-                ),
+                )
             ]
         )
     }
@@ -57,7 +58,7 @@ final class BrowserAutomationTests: XCTestCase {
             ],
             [],
             [
-                ["", "https://example.com"],
+                ["", "https://example.com"]
             ],
         ])
 

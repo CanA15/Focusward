@@ -25,6 +25,8 @@
 		B10000000000000000000040 /* DailyLimitsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000040 /* DailyLimitsView.swift */; };
 		B10000000000000000000041 /* MenuBarContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000041 /* MenuBarContentView.swift */; };
 		B10000000000000000000050 /* StillnessDesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000050 /* StillnessDesignSystem.swift */; };
+		B10000000000000000000054 /* StillnessHoldButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000054 /* StillnessHoldButton.swift */; };
+		B10000000000000000000055 /* FocuswardModel+Monitoring.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000055 /* FocuswardModel+Monitoring.swift */; };
 		B10000000000000000000051 /* FocusStatistics.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000051 /* FocusStatistics.swift */; };
 		B10000000000000000000052 /* FocusStatisticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000052 /* FocusStatisticsTests.swift */; };
 		B10000000000000000000053 /* StatisticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000053 /* StatisticsView.swift */; };
@@ -70,6 +72,8 @@
 		A10000000000000000000040 /* DailyLimitsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyLimitsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000041 /* MenuBarContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarContentView.swift; sourceTree = "<group>"; };
 		A10000000000000000000050 /* StillnessDesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillnessDesignSystem.swift; sourceTree = "<group>"; };
+		A10000000000000000000054 /* StillnessHoldButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StillnessHoldButton.swift; sourceTree = "<group>"; };
+		A10000000000000000000055 /* FocuswardModel+Monitoring.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocuswardModel+Monitoring.swift"; sourceTree = "<group>"; };
 		A10000000000000000000051 /* FocusStatistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStatistics.swift; sourceTree = "<group>"; };
 		A10000000000000000000052 /* FocusStatisticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusStatisticsTests.swift; sourceTree = "<group>"; };
 		A10000000000000000000053 /* StatisticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsView.swift; sourceTree = "<group>"; };
@@ -135,7 +139,9 @@
 				A10000000000000000000053 /* StatisticsView.swift */,
 				A10000000000000000000041 /* MenuBarContentView.swift */,
 				A10000000000000000000050 /* StillnessDesignSystem.swift */,
+				A10000000000000000000054 /* StillnessHoldButton.swift */,
 				A10000000000000000000016 /* FocuswardModel.swift */,
+				A10000000000000000000055 /* FocuswardModel+Monitoring.swift */,
 				A10000000000000000000013 /* DomainMatcher.swift */,
 				A10000000000000000000023 /* FocusDuration.swift */,
 				A10000000000000000000028 /* DailyLimits.swift */,
@@ -284,7 +290,9 @@
 				B10000000000000000000053 /* StatisticsView.swift in Sources */,
 				B10000000000000000000041 /* MenuBarContentView.swift in Sources */,
 				B10000000000000000000050 /* StillnessDesignSystem.swift in Sources */,
+				B10000000000000000000054 /* StillnessHoldButton.swift in Sources */,
 				B10000000000000000000006 /* FocuswardModel.swift in Sources */,
+				B10000000000000000000055 /* FocuswardModel+Monitoring.swift in Sources */,
 				B10000000000000000000003 /* DomainMatcher.swift in Sources */,
 				B10000000000000000000044 /* ScriptingDictionary.swift in Sources */,
 				B10000000000000000000047 /* BrowserAutomation.swift in Sources */,
@@ -402,7 +410,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -429,7 +437,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;

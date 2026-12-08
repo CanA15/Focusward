@@ -97,7 +97,7 @@ final class SessionStore {
     var sessionPauses: [DateInterval] {
         get {
             guard let data = defaults.data(forKey: Key.sessionPauses),
-                  let decoded = try? PropertyListDecoder().decode([DateInterval].self, from: data)
+                let decoded = try? PropertyListDecoder().decode([DateInterval].self, from: data)
             else {
                 return []
             }

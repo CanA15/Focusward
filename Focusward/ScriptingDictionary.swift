@@ -17,18 +17,18 @@ struct BrowserScriptingSchema: Equatable, Sendable {
     static let safari = BrowserScriptingSchema(
         windowClass: DescType(cWindow),
         tabContainer: .window,
-        tabClass: 0x6254_6162, // 'bTab'
-        urlProperty: 0x7055_524C, // 'pURL'
-        activeTabProperty: 0x6354_6162, // 'cTab'
+        tabClass: 0x6254_6162,  // 'bTab'
+        urlProperty: 0x7055_524C,  // 'pURL'
+        activeTabProperty: 0x6354_6162,  // 'cTab'
         hasDirectWindowTabs: true
     )
 
     static let chrome = BrowserScriptingSchema(
         windowClass: DescType(cWindow),
         tabContainer: .window,
-        tabClass: 0x4372_5462, // 'CrTb'
-        urlProperty: 0x5552_4C20, // 'URL '
-        activeTabProperty: 0x6163_5461, // 'acTa'
+        tabClass: 0x4372_5462,  // 'CrTb'
+        urlProperty: 0x5552_4C20,  // 'URL '
+        activeTabProperty: 0x6163_5461,  // 'acTa'
         hasDirectWindowTabs: true
     )
 }

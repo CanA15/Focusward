@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check Swift formatting and syntax rules
+        run: xcrun swift format lint --configuration .swift-format --strict --recursive Focusward FocuswardTests
+
+      - name: Ensure SwiftLint is available
+        run: |
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            brew install swiftlint
+          fi
+          swiftlint version
+
+      - name: Run SwiftLint (strict)
+        run: swiftlint lint --strict --reporter github-actions-logging
+
+      - name: Check shell scripts syntax
+        run: zsh -n install.sh scripts/*.sh
+
+  test:
+    name: Build, Test & Analyze
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build and run tests (warnings as errors)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Focusward.xcodeproj \
+            -scheme Focusward \
+            -derivedDataPath /tmp/FocuswardDerived \
+            -destination 'platform=macOS' \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+            test | tee /tmp/focusward-xcodebuild.log
+
+      - name: Ensure SwiftLint is available
+        run: |
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            brew install swiftlint
+          fi
+
+      - name: Run SwiftLint analyzer (unused imports & declarations)
+        run: |
+          swiftlint analyze \
+            --strict \
+            --compiler-log-path /tmp/focusward-xcodebuild.log \
+            --reporter github-actions-logging

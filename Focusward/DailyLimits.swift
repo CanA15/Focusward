@@ -104,7 +104,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
 }
 
 struct DailyLimits: Codable, Equatable {
-    static let allowanceRange = 0 ... 1_440
+    static let allowanceRange = 0...1_440
     static let maxStoredSites = 500
 
     private(set) var isActive: Bool
@@ -152,8 +152,8 @@ struct DailyLimits: Codable, Equatable {
         calendar: Calendar = .current
     ) -> Bool {
         guard !isActive,
-              let normalized = DomainMatcher.normalizeRule(domain),
-              overlappingSite(for: normalized) == nil
+            let normalized = DomainMatcher.normalizeRule(domain),
+            overlappingSite(for: normalized) == nil
         else {
             return false
         }

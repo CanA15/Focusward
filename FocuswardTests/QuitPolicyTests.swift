@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class QuitPolicyTests: XCTestCase {
@@ -22,8 +23,8 @@ final class QuitPolicyTests: XCTestCase {
         XCTAssertEqual(
             QuitPolicy.decision(quitReason: nil, isSessionActive: true, isDailyLimitsActive: true),
             .refuse(
-                title: "A block session is active",
-                message: "To quit Focusward, unlock the active session in the Block Session section first."
+                title: "Block Session is running",
+                message: "End the current session before quitting Focusward."
             )
         )
     }
@@ -32,8 +33,8 @@ final class QuitPolicyTests: XCTestCase {
         XCTAssertEqual(
             QuitPolicy.decision(quitReason: nil, isSessionActive: false, isDailyLimitsActive: true),
             .refuse(
-                title: "Daily Limits are active",
-                message: "To quit Focusward, turn off Daily Limits in the Daily Limits section first."
+                title: "Daily Limits are on",
+                message: "Turn off Daily Limits before quitting Focusward."
             )
         )
     }

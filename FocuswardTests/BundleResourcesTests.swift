@@ -11,7 +11,8 @@ final class BundleResourcesTests: XCTestCase {
         let html = try String(contentsOf: url, encoding: .utf8)
 
         XCTAssertNotNil(Bundle.main.url(forResource: "FocuswardLogo", withExtension: "png"))
-        XCTAssertTrue(html.contains("<img src=\"FocuswardLogo.png\" alt=\"\" class=\"logo\" width=\"256\" height=\"256\">"))
+        XCTAssertTrue(
+            html.contains("<img src=\"FocuswardLogo.png\" alt=\"\" class=\"logo\" width=\"256\" height=\"256\">"))
         XCTAssertTrue(html.contains("img-src 'self' file:"))
     }
 

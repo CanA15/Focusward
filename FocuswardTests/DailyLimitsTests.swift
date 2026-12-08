@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class DailyLimitsTests: XCTestCase {
@@ -79,13 +80,17 @@ final class DailyLimitsTests: XCTestCase {
         XCTAssertEqual(site.breakLengthOptions, [1, 5, 10, 15, 18])
 
         limits.refresh(at: start.addingTimeInterval(12 * 60), calendar: calendar)
-        XCTAssertTrue(limits.startBreak(for: "youtube.com", minutes: 15, at: start.addingTimeInterval(12 * 60), calendar: calendar))
+        XCTAssertTrue(
+            limits.startBreak(
+                for: "youtube.com", minutes: 15, at: start.addingTimeInterval(12 * 60), calendar: calendar))
         site = try XCTUnwrap(limits.site(for: "youtube.com"))
         XCTAssertEqual(site.breakLengthOptions, [1, 3])
         XCTAssertEqual(site.defaultBreakMinutes, 3)
 
         limits.refresh(at: start.addingTimeInterval(27 * 60), calendar: calendar)
-        XCTAssertTrue(limits.startBreak(for: "youtube.com", minutes: 3, at: start.addingTimeInterval(27 * 60), calendar: calendar))
+        XCTAssertTrue(
+            limits.startBreak(for: "youtube.com", minutes: 3, at: start.addingTimeInterval(27 * 60), calendar: calendar)
+        )
         site = try XCTUnwrap(limits.site(for: "youtube.com"))
         XCTAssertEqual(site.breakLengthOptions, [])
     }
@@ -195,7 +200,7 @@ final class DailyLimitsTests: XCTestCase {
                     allowanceMinutes: 30,
                     usedSeconds: 90,
                     blockedSince: start
-                ),
+                )
             ]
         )
         let data = try PropertyListEncoder().encode(saved)

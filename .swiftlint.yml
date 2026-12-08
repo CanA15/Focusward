@@ -1,0 +1,120 @@
+included:
+  - Focusward
+  - FocuswardTests
+
+excluded:
+  - .claude
+  - DerivedData
+  - build
+
+# Explicit allowlist enforced with --strict in CI and scripts/check.sh so runner updates
+# never add surprise failures and every enabled rule is a hard error.
+only_rules:
+  # Safety & correctness
+  - force_cast
+  - force_try
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - fatal_error_message
+  - unowned_variable_capture
+  - discarded_notification_center_observer
+  - duplicate_imports
+
+  # Anti-slop & idiomatic Swift
+  - unused_closure_parameter
+  - unused_optional_binding
+  - redundant_void_return
+  - empty_count
+  - empty_string
+  - contains_over_filter_count
+  - contains_over_first_not_nil
+  - first_where
+  - last_where
+  - sorted_first_last
+  - toggle_bool
+  - private_over_fileprivate
+  - yoda_condition
+  - unneeded_parentheses_in_closure_argument
+  - reduce_into
+  - flatmap_over_map_reduce
+
+  # Compiler-backed analyzer rules (run via `swiftlint analyze --strict`)
+  - unused_import
+  - unused_declaration
+
+  # Size & complexity limits
+  - line_length
+  - file_length
+  - type_body_length
+  - function_body_length
+  - cyclomatic_complexity
+
+  # Required so custom_rules below are active when using only_rules
+  - custom_rules
+
+force_cast: error
+force_try: error
+
+force_unwrapping:
+  severity: error
+
+implicitly_unwrapped_optional:
+  mode: all_except_iboutlets
+  severity: error
+
+line_length:
+  warning: 120
+  error: 160
+  ignores_urls: true
+  ignores_comments: true
+
+file_length:
+  warning: 600
+  error: 800
+  ignore_comment_only_lines: true
+
+type_body_length:
+  warning: 400
+  error: 500
+
+function_body_length:
+  warning: 60
+  error: 80
+
+cyclomatic_complexity:
+  warning: 15
+  error: 20
+  ignores_case_statements: true
+
+custom_rules:
+  no_networking_imports:
+    name: "Local-Only Networking Import"
+    regex: '\bimport\s+(Network|CFNetwork|WebKit)\b'
+    excluded:
+      - "FocuswardTests/"
+    match_kinds:
+      - keyword
+      - identifier
+    message: "Focusward is local-only; do not import networking frameworks in the app target."
+    severity: error
+
+  no_url_session:
+    name: "Local-Only URLSession"
+    regex: '\bURLSession\b'
+    excluded:
+      - "FocuswardTests/"
+    match_kinds:
+      - identifier
+      - typeidentifier
+    message: "Focusward is local-only; do not use URLSession in the app target."
+    severity: error
+
+  no_debug_logging:
+    name: "No Debug Logging"
+    regex: '(?<!\.)\b(print|debugPrint|dump|NSLog)\s*\('
+    excluded:
+      - "FocuswardTests/"
+    match_kinds:
+      - identifier
+    message: "Avoid console logging in the app target; never log URLs or browsing data."
+    severity: error

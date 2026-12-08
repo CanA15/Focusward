@@ -9,16 +9,10 @@ enum DailyBreakError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .blockedBySession(let domain):
-            "The focus session blocks \(domain)."
+            "\(domain) is blocked by your current Block Session."
         case .unavailable(let domain):
-            "The break for \(domain) cannot start. Check the break time left today."
+            "Couldn't start a break for \(domain). Check the time left today."
         }
-    }
-}
-
-private struct ShieldPageError: LocalizedError {
-    var errorDescription: String? {
-        "Focusward could not open the bundled shield page."
     }
 }
 
@@ -44,25 +38,25 @@ final class FocuswardModel {
     private(set) var statistics: FocusStatistics
     private(set) var statisticsClockFormat: StatisticsClockFormat
 
-    private struct RedirectTabKey: Hashable {
+    struct RedirectTabKey: Hashable {
         let browser: SupportedBrowser
         let target: BrowserTabTarget
     }
 
-    private struct RecentRedirect {
+    struct RecentRedirect {
         let domain: String
         let lastSeenAt: Date
     }
 
-    private static let redirectDeduplicationWindow: TimeInterval = 3
+    static let redirectDeduplicationWindow: TimeInterval = 3
 
     private let store: SessionStore
-    private let browserAutomation: any BrowserTabAutomation
-    private let monitorsBrowsersAutomatically: Bool
-    private let now: () -> Date
-    @ObservationIgnored private var monitorTask: Task<Void, Never>?
-    @ObservationIgnored private var sessionExpiryTask: Task<Void, Never>?
-    @ObservationIgnored private var recentRedirects: [RedirectTabKey: RecentRedirect] = [:]
+    let browserAutomation: any BrowserTabAutomation
+    let monitorsBrowsersAutomatically: Bool
+    let now: () -> Date
+    @ObservationIgnored var monitorTask: Task<Void, Never>?
+    @ObservationIgnored var sessionExpiryTask: Task<Void, Never>?
+    @ObservationIgnored var recentRedirects: [RedirectTabKey: RecentRedirect] = [:]
     @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 
     // Tests turn off the automatic monitor and pass controlled dates.
@@ -98,7 +92,7 @@ final class FocuswardModel {
             }
         } catch {
             dailyLimits = DailyLimits(now: currentDate)
-            dailyLimitsMessage = "Focusward could not read the saved Daily Limits. It kept a copy of the data."
+            dailyLimitsMessage = "Couldn't read saved Daily Limits. A backup was kept."
         }
 
         reconcileRestoredState(at: currentDate)
@@ -156,7 +150,7 @@ final class FocuswardModel {
 
     func overlappingSessionSite(for rawValue: String) -> SessionSite? {
         guard let normalized = DomainMatcher.normalizeRule(rawValue),
-              !sessionSites.contains(where: { $0.domain == normalized })
+            !sessionSites.contains(where: { $0.domain == normalized })
         else {
             return nil
         }
@@ -241,15 +235,19 @@ final class FocuswardModel {
         endDailyBreaksBlockedBySession()
         updateMonitor()
     }
+}
 
+// MARK: - Daily Limits, Statistics & Lifecycle
+
+extension FocuswardModel {
     @discardableResult
     func addDailySite(_ rawValue: String, allowanceMinutes: Int = 30) -> Bool {
         guard !dailyLimits.isActive, let normalized = DomainMatcher.normalizeRule(rawValue) else { return false }
         if let existing = dailyLimits.overlappingSite(for: normalized) {
             dailyLimitsMessage =
                 existing.domain == normalized
-                ? "A daily limit already exists for \(normalized)"
-                : "\(normalized) overlaps the rule for \(existing.domain)"
+                ? "\(normalized) already has a daily limit."
+                : "\(normalized) overlaps with \(existing.domain)."
             return false
         }
 
@@ -393,47 +391,19 @@ final class FocuswardModel {
         )
     }
 
-    func monitorBrowsers(at date: Date) async {
-        completeSessionIfExpired(at: date)
-        guard sessionEnd != nil || dailyLimits.isActive else { return }
-        refreshDailyLimits(at: date)
+    func recordBlockedAttempt(domain: String, at date: Date) {
+        statistics.recordBlockedAttempt(domain: domain, at: date)
+    }
 
-        // The session or Daily Limits can end while browsers answer. Each step reads the current state.
-        let wallStart = now()
-        let scan = await browserAutomation.scan()
-        var errors = scan.errors
-        var sessionRedirects = 0
-        var dailyRedirects = 0
-        var recordedDomainsThisScan: Set<String> = []
-
-        for snapshot in scan.tabs {
-            guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
-            do {
-                guard let match = try redirectMatch(for: hostname, at: date) else { continue }
-                guard try await browserAutomation.redirect(snapshot, to: match.destination) else { continue }
-                if match.isSession { sessionRedirects += 1 } else { dailyRedirects += 1 }
-                recordBlockedAttemptIfNew(
-                    for: snapshot,
-                    domain: match.domain,
-                    scanDate: date,
-                    finishedAt: observedDate(from: date, wallStart: wallStart),
-                    recordedDomainsThisScan: &recordedDomainsThisScan
-                )
-            } catch {
-                errors.append(error.localizedDescription)
-            }
-        }
-
-        if sessionEnd == nil && !dailyLimits.isActive {
-            recentRedirects.removeAll()
-        } else {
-            pruneRecentRedirects(asOf: observedDate(from: date, wallStart: wallStart))
-        }
-
-        if !recordedDomainsThisScan.isEmpty {
+    func applyMonitoringOutcome(
+        sessionRedirects: Int,
+        dailyRedirects: Int,
+        errors: [String],
+        didRecordBlockedAttempt: Bool
+    ) {
+        if didRecordBlockedAttempt {
             persistStatistics()
         }
-
         if sessionEnd != nil {
             redirectedTabCount += sessionRedirects
             automationMessage = monitoringMessage(errors: errors, redirects: sessionRedirects)
@@ -442,35 +412,6 @@ final class FocuswardModel {
             dailyRedirectedTabCount += dailyRedirects
             dailyLimitsMessage = monitoringMessage(errors: errors, redirects: dailyRedirects)
         }
-    }
-
-    private func observedDate(from date: Date, wallStart: Date) -> Date {
-        date.addingTimeInterval(max(0, now().timeIntervalSince(wallStart)))
-    }
-
-    private func redirectMatch(
-        for hostname: String,
-        at date: Date
-    ) throws -> (domain: String, destination: URL, isSession: Bool)? {
-        if let sessionEnd, sessionEnd > date,
-           let matchedRule = domains
-               .filter({ DomainMatcher.isBlocked(hostname: hostname, by: [$0]) })
-               .min(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 })
-        {
-            let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
-            return (matchedRule, destination, true)
-        }
-        if let site = dailyLimits.blockingSite(for: hostname), let reset = dailyLimits.nextReset() {
-            let destination = try shieldURL(
-                blockEnd: reset,
-                hostname: hostname,
-                mode: "daily",
-                breakMinutesLeft: site.remainingMinutes,
-                isBreakBlockedBySession: isBlockedBySession(site.domain, at: date)
-            )
-            return (site.domain, destination, false)
-        }
-        return nil
     }
 
     private func reconcileRestoredState(at currentDate: Date) {
@@ -511,79 +452,6 @@ final class FocuswardModel {
         sessionEnd.map { $0 > date } ?? false
     }
 
-    private func updateMonitor() {
-        updateSessionExpiryTimer()
-        guard sessionEnd != nil || dailyLimits.isActive else {
-            monitorTask?.cancel()
-            monitorTask = nil
-            recentRedirects.removeAll()
-            return
-        }
-        guard monitorsBrowsersAutomatically, monitorTask == nil else { return }
-
-        monitorTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                await self.monitorBrowsers(at: self.now())
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-        }
-    }
-
-    private func updateSessionExpiryTimer() {
-        sessionExpiryTask?.cancel()
-        sessionExpiryTask = nil
-        guard monitorsBrowsersAutomatically, let end = sessionEnd else { return }
-
-        sessionExpiryTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                let current = self.now()
-                let remaining = end.timeIntervalSince(current)
-                if remaining <= 0 {
-                    self.completeSessionIfExpired(at: current)
-                    return
-                }
-                try? await Task.sleep(for: .seconds(min(remaining, 1.0)))
-            }
-        }
-    }
-
-    private func shieldURL(
-        blockEnd: Date,
-        hostname: String,
-        mode: String,
-        breakMinutesLeft: Int? = nil,
-        isBreakBlockedBySession: Bool = false
-    ) throws -> URL {
-        guard
-            let resource = Bundle.main.url(forResource: "blocked", withExtension: "html"),
-            var components = URLComponents(url: resource, resolvingAgainstBaseURL: false)
-        else {
-            throw ShieldPageError()
-        }
-
-        let rawEndSeconds = blockEnd.timeIntervalSince1970
-        let endSeconds =
-            rawEndSeconds.isFinite && rawEndSeconds > 0
-            ? (rawEndSeconds < Double(Int.max) ? Int(rawEndSeconds) : Int.max)
-            : 0
-
-        var queryItems = [
-            URLQueryItem(name: "end", value: String(endSeconds)),
-            URLQueryItem(name: "host", value: hostname),
-            URLQueryItem(name: "mode", value: mode),
-        ]
-        if let breakMinutesLeft { queryItems.append(URLQueryItem(name: "left", value: String(breakMinutesLeft))) }
-        if isBreakBlockedBySession { queryItems.append(URLQueryItem(name: "session", value: "1")) }
-
-        var fragmentEncoder = URLComponents()
-        fragmentEncoder.queryItems = queryItems
-        components.percentEncodedFragment = fragmentEncoder.percentEncodedQuery
-        guard let url = components.url else { throw ShieldPageError() }
-        return url
-    }
-
     private func monitoringMessage(errors: [String], redirects: Int) -> String {
         if let firstError = errors.first { return firstError }
         return redirects > 0
@@ -602,7 +470,8 @@ final class FocuswardModel {
         let pauses = effectiveSessionPauses(asOf: effectiveEnd)
         if let start = sessionStart, effectiveEnd > start {
             let awakeSeconds = FocusStatistics.awakeSeconds(from: start, to: effectiveEnd, excluding: pauses)
-            lastCompletedSessionMinutes = completed && awakeSeconds > 0
+            lastCompletedSessionMinutes =
+                completed && awakeSeconds > 0
                 ? max(1, Int((awakeSeconds / 60).rounded()))
                 : nil
             statistics.recordFocusSession(
@@ -674,37 +543,7 @@ final class FocuswardModel {
         do {
             try store.saveDailyLimits(dailyLimits)
         } catch {
-            dailyLimitsMessage = "Focusward could not save the Daily Limits. \(error.localizedDescription)"
-        }
-    }
-
-    private func recordBlockedAttemptIfNew(
-        for snapshot: BrowserTabSnapshot,
-        domain: String,
-        scanDate: Date,
-        finishedAt: Date,
-        recordedDomainsThisScan: inout Set<String>
-    ) {
-        let key = RedirectTabKey(browser: snapshot.browser, target: snapshot.target)
-        let previous = recentRedirects[key]
-        recentRedirects[key] = RecentRedirect(domain: domain, lastSeenAt: finishedAt)
-
-        if let previous, previous.domain == domain {
-            let gap = scanDate.timeIntervalSince(previous.lastSeenAt)
-            if gap >= 0 && gap <= Self.redirectDeduplicationWindow {
-                return
-            }
-        }
-        if recordedDomainsThisScan.insert(domain).inserted {
-            statistics.recordBlockedAttempt(domain: domain, at: finishedAt)
-        }
-    }
-
-    private func pruneRecentRedirects(asOf date: Date) {
-        guard !recentRedirects.isEmpty else { return }
-        recentRedirects = recentRedirects.filter { _, entry in
-            let age = date.timeIntervalSince(entry.lastSeenAt)
-            return age >= 0 && age <= Self.redirectDeduplicationWindow
+            dailyLimitsMessage = "Couldn't save Daily Limits. \(error.localizedDescription)"
         }
     }
 

@@ -1,26 +1,26 @@
-import Carbon
 import XCTest
+
 @testable import Focusward
 
 final class ScriptingDictionaryTests: XCTestCase {
     func testParsesSafariScriptingDefinition() throws {
         let xml = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <dictionary>
-          <suite name="Safari suite" code="sfri">
-            <class-extension extends="window">
-              <property type="tab" name="current tab" code="cTab"/>
-              <element type="tab"/>
-            </class-extension>
-            <class-extension extends="document">
-              <property type="text" name="URL" code="docU"/>
-            </class-extension>
-            <class name="tab" code="bTab">
-              <property type="text" name="URL" code="pURL"/>
-            </class>
-          </suite>
-        </dictionary>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <dictionary>
+              <suite name="Safari suite" code="sfri">
+                <class-extension extends="window">
+                  <property type="tab" name="current tab" code="cTab"/>
+                  <element type="tab"/>
+                </class-extension>
+                <class-extension extends="document">
+                  <property type="text" name="URL" code="docU"/>
+                </class-extension>
+                <class name="tab" code="bTab">
+                  <property type="text" name="URL" code="pURL"/>
+                </class>
+              </suite>
+            </dictionary>
+            """
 
         let schema = try XCTUnwrap(ScriptingDictionary.parse(Data(xml.utf8)))
 
@@ -29,24 +29,24 @@ final class ScriptingDictionaryTests: XCTestCase {
 
     func testParsesChromeScriptingDefinition() throws {
         let xml = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <dictionary>
-          <suite name="Standard Suite" code="core">
-            <class name="window" code="cwin">
-              <element type="tab"/>
-              <property name="active tab" code="acTa" type="tab"/>
-            </class>
-          </suite>
-          <suite name="Chromium Suite" code="CrSu">
-            <class name="tab" code="CrTb">
-              <property name="URL" code="URL " type="text"/>
-            </class>
-            <class name="bookmark item" code="CrBI">
-              <property name="URL" code="bmUR" type="text"/>
-            </class>
-          </suite>
-        </dictionary>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <dictionary>
+              <suite name="Standard Suite" code="core">
+                <class name="window" code="cwin">
+                  <element type="tab"/>
+                  <property name="active tab" code="acTa" type="tab"/>
+                </class>
+              </suite>
+              <suite name="Chromium Suite" code="CrSu">
+                <class name="tab" code="CrTb">
+                  <property name="URL" code="URL " type="text"/>
+                </class>
+                <class name="bookmark item" code="CrBI">
+                  <property name="URL" code="bmUR" type="text"/>
+                </class>
+              </suite>
+            </dictionary>
+            """
 
         let schema = try XCTUnwrap(ScriptingDictionary.parse(Data(xml.utf8)))
 
@@ -55,22 +55,22 @@ final class ScriptingDictionaryTests: XCTestCase {
 
     func testParsesArcSpaceHierarchyScriptingDefinition() throws {
         let xml = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <dictionary>
-          <suite name="Arc Suite" code="arcS">
-            <class name="window" code="cwin">
-              <element type="space"/>
-              <property name="active tab" code="aTab" type="tab"/>
-            </class>
-            <class name="space" code="aSpc">
-              <element type="tab"/>
-            </class>
-            <class name="tab" code="tb  ">
-              <property name="URL" code="PURL" type="text"/>
-            </class>
-          </suite>
-        </dictionary>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <dictionary>
+              <suite name="Arc Suite" code="arcS">
+                <class name="window" code="cwin">
+                  <element type="space"/>
+                  <property name="active tab" code="aTab" type="tab"/>
+                </class>
+                <class name="space" code="aSpc">
+                  <element type="tab"/>
+                </class>
+                <class name="tab" code="tb  ">
+                  <property name="URL" code="PURL" type="text"/>
+                </class>
+              </suite>
+            </dictionary>
+            """
 
         let schema = try XCTUnwrap(ScriptingDictionary.parse(Data(xml.utf8)))
 
@@ -84,18 +84,18 @@ final class ScriptingDictionaryTests: XCTestCase {
 
     func testParsesActiveTabOnlyScriptingDefinition() throws {
         let xml = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <dictionary>
-          <suite name="Custom Suite" code="cust">
-            <class name="window" code="cwin">
-              <property name="active tab" code="acTa" type="tab"/>
-            </class>
-            <class name="tab" code="cTab">
-              <property name="url" code="pURL" type="text"/>
-            </class>
-          </suite>
-        </dictionary>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <dictionary>
+              <suite name="Custom Suite" code="cust">
+                <class name="window" code="cwin">
+                  <property name="active tab" code="acTa" type="tab"/>
+                </class>
+                <class name="tab" code="cTab">
+                  <property name="url" code="pURL" type="text"/>
+                </class>
+              </suite>
+            </dictionary>
+            """
 
         let schema = try XCTUnwrap(ScriptingDictionary.parse(Data(xml.utf8)))
 
@@ -110,16 +110,16 @@ final class ScriptingDictionaryTests: XCTestCase {
         XCTAssertNil(ScriptingDictionary.parse(Data("not xml".utf8)))
 
         let missingTabURL = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <dictionary>
-          <suite name="Broken" code="brkn">
-            <class name="window" code="cwin">
-              <element type="tab"/>
-            </class>
-            <class name="tab" code="CrTb"/>
-          </suite>
-        </dictionary>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <dictionary>
+              <suite name="Broken" code="brkn">
+                <class name="window" code="cwin">
+                  <element type="tab"/>
+                </class>
+                <class name="tab" code="CrTb"/>
+              </suite>
+            </dictionary>
+            """
         XCTAssertNil(ScriptingDictionary.parse(Data(missingTabURL.utf8)))
     }
 
@@ -174,17 +174,17 @@ final class ScriptingDictionaryTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: tempFile) }
 
         let xxeXML = """
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE dictionary [
-          <!ENTITY urlCode SYSTEM "\(tempFile.absoluteString)">
-        ]>
-        <dictionary>
-          <suite name="Test" code="test">
-            <class name="window" code="cwin"><element type="tab"/></class>
-            <class name="tab" code="bTab"><property name="URL" code="&urlCode;" type="text"/></class>
-          </suite>
-        </dictionary>
-        """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE dictionary [
+              <!ENTITY urlCode SYSTEM "\(tempFile.absoluteString)">
+            ]>
+            <dictionary>
+              <suite name="Test" code="test">
+                <class name="window" code="cwin"><element type="tab"/></class>
+                <class name="tab" code="bTab"><property name="URL" code="&urlCode;" type="text"/></class>
+              </suite>
+            </dictionary>
+            """
         XCTAssertNil(ScriptingDictionary.parse(Data(xxeXML.utf8)))
     }
 }

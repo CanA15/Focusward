@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class FirefoxAccessibilityAutomationTests: XCTestCase {
@@ -27,7 +28,9 @@ final class FirefoxAccessibilityAutomationTests: XCTestCase {
         XCTAssertNil(FirefoxAccessibilityAutomation.normalizeCandidateURL("localhost"))
         XCTAssertNil(FirefoxAccessibilityAutomation.normalizeCandidateURL("about:blank"))
         XCTAssertNil(FirefoxAccessibilityAutomation.normalizeCandidateURL("about:preferences"))
-        XCTAssertNil(FirefoxAccessibilityAutomation.normalizeCandidateURL("file:///Applications/Focusward.app/Contents/Resources/blocked.html"))
+        XCTAssertNil(
+            FirefoxAccessibilityAutomation.normalizeCandidateURL(
+                "file:///Applications/Focusward.app/Contents/Resources/blocked.html"))
         XCTAssertNil(FirefoxAccessibilityAutomation.normalizeCandidateURL("moz-extension://1234-5678/popup.html"))
         XCTAssertNil(FirefoxAccessibilityAutomation.normalizeCandidateURL("javascript:alert(1)"))
     }

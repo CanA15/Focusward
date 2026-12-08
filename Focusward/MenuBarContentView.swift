@@ -26,11 +26,12 @@ struct MenuBarContentView: View {
     }
 
     private var topDailySites: [DailyLimitSite] {
-        Array(model.dailyLimits.sites.sorted { lhs, rhs in
-            let lhsRank = sitePriorityRank(lhs)
-            let rhsRank = sitePriorityRank(rhs)
-            return lhsRank != rhsRank ? lhsRank < rhsRank : lhs.domain < rhs.domain
-        }.prefix(3))
+        Array(
+            model.dailyLimits.sites.sorted { lhs, rhs in
+                let lhsRank = sitePriorityRank(lhs)
+                let rhsRank = sitePriorityRank(rhs)
+                return lhsRank != rhsRank ? lhsRank < rhsRank : lhs.domain < rhs.domain
+            }.prefix(3))
     }
 
     private var statusText: String {
@@ -83,7 +84,8 @@ struct MenuBarContentView: View {
             HStack(alignment: .center, spacing: 10) {
                 // Only the countdown ticks; the button beside it never moves.
                 TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-                    let remaining = model.isSessionActive
+                    let remaining =
+                        model.isSessionActive
                         ? model.sessionSecondsLeft(at: context.date)
                         : model.selectedDurationMinutes * 60
                     Text(countdownText(seconds: remaining))
@@ -97,7 +99,7 @@ struct MenuBarContentView: View {
 
                 if model.isSessionActive {
                     StillnessHoldButton(
-                        idleTitle: "Hold \(model.unlockFrictionDelay.rawValue) s",
+                        idleTitle: "Hold \(model.unlockFrictionDelay.rawValue)s",
                         duration: model.unlockFrictionDelay.seconds,
                         compact: true,
                         onAbort: { model.recordFrictionSave() },
@@ -149,7 +151,7 @@ struct MenuBarContentView: View {
             if isConfirmingLimitsOff && model.dailyLimits.isActive {
                 HStack(spacing: 8) {
                     StillnessHoldButton(
-                        idleTitle: "Hold \(model.unlockFrictionDelay.rawValue) s to turn off",
+                        idleTitle: "Hold \(model.unlockFrictionDelay.rawValue)s to turn off",
                         duration: model.unlockFrictionDelay.seconds,
                         compact: true,
                         onAbort: { model.recordFrictionSave() },
@@ -185,7 +187,8 @@ struct MenuBarContentView: View {
         let limits = model.dailyLimits
         if limits.sites.isEmpty { return "No websites yet" }
         if !limits.isActive { return "Off" }
-        return "\(countText(limits.enabledSites.count, singular: "website")) limited · \(limits.reachedSitesCount) used up"
+        let count = "\(countText(limits.enabledSites.count, singular: "website")) limited"
+        return limits.reachedSitesCount > 0 ? "\(count) · \(limits.reachedSitesCount) used up" : count
     }
 
     private func sitePriorityRank(_ site: DailyLimitSite) -> Int {

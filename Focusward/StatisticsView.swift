@@ -42,20 +42,26 @@ struct StatisticsView: View {
             MetricGroup(
                 title: "Visits blocked",
                 value: "\(summary.totalBlockedAttempts)",
-                detail: summary.distinctBlockedWebsites == 0
-                    ? "None yet"
-                    : "Across \(countText(summary.distinctBlockedWebsites, singular: "website"))",
+                detail: blockedWebsitesDetail(count: summary.distinctBlockedWebsites),
                 highlightsDetail: false
             )
 
             MetricGroup(
                 title: "Stayed blocked",
                 value: "\(summary.frictionSaves)",
-                detail: "Started to unblock, then didn't",
+                detail: "Stopped before unlocking",
                 highlightsDetail: false
             )
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func blockedWebsitesDetail(count: Int) -> String {
+        switch count {
+        case 0: "None yet"
+        case 1: "1 website"
+        default: "Across \(count) websites"
+        }
     }
 
     private func focusDetail(for summary: StatisticsSummary) -> String {
@@ -80,73 +86,13 @@ struct StatisticsView: View {
 
         return StillnessGroup {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 12) {
-                    Text("Block sessions")
-                        .font(StillnessFont.bodySemibold)
-                        .foregroundStyle(StillnessColor.ink)
-
-                    Spacer(minLength: 8)
-
-                    if timeframe == .today {
-                        StillnessSegmentedControl(
-                            options: StatisticsClockFormat.allCases,
-                            selection: model.statisticsClockFormat,
-                            label: \.rawValue,
-                            compact: true
-                        ) { model.setStatisticsClockFormat($0) }
-                        .help("Switch between 12-hour and 24-hour time")
-                    }
-
-                    if let peakBar, peakBar.hours > 0 {
-                        Text("Peak \(peakBar.tooltipLabel) · \(peakBar.valueLabel)")
-                            .font(StillnessFont.caption)
-                            .foregroundStyle(StillnessColor.ink2)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(height: 24)
+                chartHeader(peakBar: peakBar)
 
                 GeometryReader { proxy in
                     let barAreaHeight = max(40, proxy.size.height - (isDense ? 20 : 40))
                     HStack(alignment: .bottom, spacing: isDense ? 3 : 10) {
                         ForEach(summary.bars) { bar in
-                            let fraction = bar.hours > 0 ? min(max(bar.hours / maxHours, 0.04), 1.0) : 0
-                            let barHeight = bar.hours > 0 ? max(4, barAreaHeight * fraction) : 3
-
-                            VStack(spacing: 6) {
-                                if !isDense {
-                                    Text(bar.valueLabel)
-                                        .font(bar.isPeak ? StillnessFont.microSemibold : StillnessFont.micro)
-                                        .foregroundStyle(bar.isPeak ? StillnessColor.accent : StillnessColor.ink2)
-                                        .lineLimit(1)
-                                        .fixedSize()
-                                }
-
-                                UnevenRoundedRectangle(
-                                    topLeadingRadius: isDense ? 3 : 5,
-                                    bottomLeadingRadius: 2,
-                                    bottomTrailingRadius: 2,
-                                    topTrailingRadius: isDense ? 3 : 5,
-                                    style: .continuous
-                                )
-                                .fill(bar.isPeak && bar.hours > 0 ? StillnessColor.accent : StillnessColor.fill2)
-                                .frame(maxWidth: 34)
-                                .frame(height: barHeight)
-
-                                // Labels overlay a fixed-height slot so a wide date never widens a thin 30-day bar.
-                                Color.clear
-                                    .frame(height: 14)
-                                    .overlay {
-                                        Text(bar.showsAxisLabel ? bar.axisLabel : " ")
-                                            .font(StillnessFont.micro)
-                                            .foregroundStyle(StillnessColor.ink2)
-                                            .lineLimit(1)
-                                            .fixedSize()
-                                            .opacity(bar.showsAxisLabel ? 1 : 0)
-                                    }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                            .help("\(bar.tooltipLabel): \(bar.valueLabel)")
+                            chartBar(bar, maxHours: maxHours, barAreaHeight: barAreaHeight, isDense: isDense)
                         }
                     }
                 }
@@ -158,10 +104,85 @@ struct StatisticsView: View {
         }
     }
 
+    private func chartHeader(peakBar: FocusChartBar?) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("Block sessions")
+                .font(StillnessFont.bodySemibold)
+                .foregroundStyle(StillnessColor.ink)
+
+            Spacer(minLength: 8)
+
+            if timeframe == .today {
+                StillnessSegmentedControl(
+                    options: StatisticsClockFormat.allCases,
+                    selection: model.statisticsClockFormat,
+                    label: \.rawValue,
+                    compact: true
+                ) { model.setStatisticsClockFormat($0) }
+                .help("Switch between 12-hour and 24-hour clock")
+            }
+
+            if let peakBar, peakBar.hours > 0 {
+                Text("Peak \(peakBar.tooltipLabel) · \(peakBar.valueLabel)")
+                    .font(StillnessFont.caption)
+                    .foregroundStyle(StillnessColor.ink2)
+                    .lineLimit(1)
+            }
+        }
+        .frame(height: 24)
+    }
+
+    private func chartBar(
+        _ bar: FocusChartBar,
+        maxHours: Double,
+        barAreaHeight: CGFloat,
+        isDense: Bool
+    ) -> some View {
+        let fraction = bar.hours > 0 ? min(max(bar.hours / maxHours, 0.04), 1.0) : 0
+        let barHeight = bar.hours > 0 ? max(4, barAreaHeight * fraction) : 3
+
+        return VStack(spacing: 6) {
+            if !isDense {
+                Text(bar.valueLabel)
+                    .font(bar.isPeak ? StillnessFont.microSemibold : StillnessFont.micro)
+                    .foregroundStyle(bar.isPeak ? StillnessColor.accent : StillnessColor.ink2)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+
+            UnevenRoundedRectangle(
+                topLeadingRadius: isDense ? 3 : 5,
+                bottomLeadingRadius: 2,
+                bottomTrailingRadius: 2,
+                topTrailingRadius: isDense ? 3 : 5,
+                style: .continuous
+            )
+            .fill(bar.isPeak && bar.hours > 0 ? StillnessColor.accent : StillnessColor.fill2)
+            .frame(maxWidth: 34)
+            .frame(height: barHeight)
+
+            // Labels overlay a fixed-height slot so a wide date never widens a thin 30-day bar.
+            Color.clear
+                .frame(height: 14)
+                .overlay {
+                    Text(bar.showsAxisLabel ? bar.axisLabel : " ")
+                        .font(StillnessFont.micro)
+                        .foregroundStyle(StillnessColor.ink2)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .opacity(bar.showsAxisLabel ? 1 : 0)
+                }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .help("\(bar.tooltipLabel): \(bar.valueLabel)")
+    }
+
     private func mostBlockedSection(summary: StatisticsSummary) -> some View {
-        let headerDetail = summary.distinctBlockedWebsites > summary.topBlockedWebsites.count
-            ? "Top \(summary.topBlockedWebsites.count) of \(summary.distinctBlockedWebsites) · \(countText(summary.totalBlockedAttempts, singular: "visit"))"
-            : countText(summary.totalBlockedAttempts, singular: "visit")
+        let visits = countText(summary.totalBlockedAttempts, singular: "visit")
+        let headerDetail =
+            summary.distinctBlockedWebsites > summary.topBlockedWebsites.count
+            ? "Top \(summary.topBlockedWebsites.count) of \(summary.distinctBlockedWebsites) · \(visits)"
+            : visits
 
         return VStack(alignment: .leading, spacing: 0) {
             StillnessSectionLabel(
@@ -172,7 +193,7 @@ struct StatisticsView: View {
             StillnessGroup {
                 VStack(spacing: 0) {
                     if summary.topBlockedWebsites.isEmpty {
-                        Text("Nothing blocked in this timeframe yet.")
+                        Text(emptyBlockedMessage)
                             .font(StillnessFont.body)
                             .foregroundStyle(StillnessColor.ink2)
                             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -201,6 +222,14 @@ struct StatisticsView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var emptyBlockedMessage: String {
+        switch timeframe {
+        case .today: "Nothing blocked today."
+        case .sevenDays: "Nothing blocked in the last 7 days."
+        case .thirtyDays: "Nothing blocked in the last 30 days."
         }
     }
 }

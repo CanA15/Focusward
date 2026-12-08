@@ -16,14 +16,14 @@ enum QuitPolicy {
         if let quitReason, systemQuitReasons.contains(quitReason) { return .allow }
         if isSessionActive {
             return .refuse(
-                title: "A block session is active",
-                message: "To quit Focusward, unlock the active session in the Block Session section first."
+                title: "Block Session is running",
+                message: "End the current session before quitting Focusward."
             )
         }
         if isDailyLimitsActive {
             return .refuse(
-                title: "Daily Limits are active",
-                message: "To quit Focusward, turn off Daily Limits in the Daily Limits section first."
+                title: "Daily Limits are on",
+                message: "Turn off Daily Limits before quitting Focusward."
             )
         }
         return .allow
@@ -41,7 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !isRunningTestsOrPreviews, let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
 
         let currentPID = ProcessInfo.processInfo.processIdentifier
-        let existingInstance = NSRunningApplication
+        let existingInstance =
+            NSRunningApplication
             .runningApplications(withBundleIdentifier: bundleIdentifier)
             .filter { $0.processIdentifier != currentPID && !$0.isTerminated }
             .min { ($0.launchDate ?? .distantFuture) < ($1.launchDate ?? .distantFuture) }
@@ -68,8 +69,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !isDuplicateInstance,
-              let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
-              let icon = NSImage(contentsOf: iconURL)
+            let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+            let icon = NSImage(contentsOf: iconURL)
         else {
             return
         }
@@ -97,11 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let quitReason = NSAppleEventManager.shared().currentAppleEvent?
             .attributeDescriptor(forKeyword: kAEQuitReason)?
             .enumCodeValue
-        guard case .refuse(let title, let message) = QuitPolicy.decision(
-            quitReason: quitReason,
-            isSessionActive: model.isSessionActive,
-            isDailyLimitsActive: model.dailyLimits.isActive
-        ) else {
+        guard
+            case .refuse(let title, let message) = QuitPolicy.decision(
+                quitReason: quitReason,
+                isSessionActive: model.isSessionActive,
+                isDailyLimitsActive: model.dailyLimits.isActive
+            )
+        else {
             return .terminateNow
         }
 
@@ -110,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .informational
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "Stay Focused")
+        alert.addButton(withTitle: "OK")
         alert.runModal()
         return .terminateCancel
     }

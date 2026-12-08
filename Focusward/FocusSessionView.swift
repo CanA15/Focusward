@@ -32,7 +32,7 @@ struct FocusSessionView: View {
 
             if !model.isSessionActive {
                 StillnessCaption(
-                    text: overlapNotice ?? "Subdomains are blocked too. Nothing leaves this Mac.",
+                    text: overlapNotice ?? "Includes subdomains. Nothing leaves this Mac.",
                     isWarning: overlapNotice != nil
                 )
                 .transition(.opacity)
@@ -101,8 +101,10 @@ struct FocusSessionView: View {
         Group {
             if model.isSessionActive, let end = model.sessionEnd {
                 Text("Until \(untilText(for: end))")
+            } else if model.sessionSites.isEmpty {
+                Text("Add a website to start")
             } else if model.domains.isEmpty {
-                Text("Turn on at least one website to start")
+                Text("Turn on a website to start")
             } else {
                 Text("\(countText(model.domains.count, singular: "website")) will be blocked")
             }
@@ -118,7 +120,7 @@ struct FocusSessionView: View {
         Group {
             if model.isSessionActive {
                 StillnessHoldButton(
-                    idleTitle: "Hold \(model.unlockFrictionDelay.rawValue) s to end early",
+                    idleTitle: "Hold \(model.unlockFrictionDelay.rawValue)s to end early",
                     duration: model.unlockFrictionDelay.seconds,
                     onAbort: {
                         model.recordFrictionSave()
@@ -160,7 +162,10 @@ struct FocusSessionView: View {
                     HStack {
                         Text("\(Int((progress * 100).rounded()))% done")
                         Spacer()
-                        Text("\(FocusStatistics.formatFocusDuration(TimeInterval(model.sessionFocusedSeconds(at: context.date)))) focused")
+                        let focused = FocusStatistics.formatFocusDuration(
+                            TimeInterval(model.sessionFocusedSeconds(at: context.date))
+                        )
+                        Text("\(focused) focused")
                     }
                     .font(StillnessFont.caption)
                     .foregroundStyle(StillnessColor.ink2)
@@ -189,7 +194,7 @@ struct FocusSessionView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10, weight: .semibold))
-                    Text("Block list is locked")
+                    Text("Block list locked")
                 }
                 .font(StillnessFont.caption)
                 .foregroundStyle(StillnessColor.ink2)
@@ -197,7 +202,7 @@ struct FocusSessionView: View {
 
                 Spacer(minLength: 8)
 
-                Text("Let go. Still blocking.")
+                Text("Released early. Still blocking.")
                     .font(StillnessFont.caption)
                     .foregroundStyle(StillnessColor.ink2)
                     .opacity(isShowingSaveNote ? 1 : 0)
@@ -215,7 +220,7 @@ struct FocusSessionView: View {
                 StillnessSegmentedControl(
                     options: UnlockFrictionDelay.allCases,
                     selection: model.unlockFrictionDelay,
-                    label: { "\($0.rawValue) s" },
+                    label: { "\($0.rawValue)s" },
                     compact: true,
                     isEnabled: !model.isProtectionActive
                 ) {
@@ -234,7 +239,7 @@ struct FocusSessionView: View {
         case .preset(let minutes):
             shortDurationText(minutes: minutes)
         case .custom:
-            model.usesCustomDuration ? "\(shortDurationText(minutes: model.customDurationMinutes)) …" : "Custom…"
+            model.usesCustomDuration ? "\(shortDurationText(minutes: model.customDurationMinutes))…" : "Custom…"
         }
     }
 
@@ -284,7 +289,7 @@ struct FocusSessionView: View {
 
     private func addSite() {
         if let existing = model.overlappingSessionSite(for: newSiteText),
-           let normalized = DomainMatcher.normalizeRule(newSiteText)
+            let normalized = DomainMatcher.normalizeRule(newSiteText)
         {
             overlapNotice = "\(normalized) overlaps the rule for \(existing.domain)."
             return
@@ -348,7 +353,7 @@ private struct SessionDoneBadge: View {
             .frame(width: 34, height: 34)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("Done.")
+                Text("Done")
                     .font(StillnessFont.bodySemibold)
                     .foregroundStyle(StillnessColor.ink)
                 Text("\(shortDurationText(minutes: minutes)) focused")
@@ -487,7 +492,7 @@ private struct CustomDurationModal: View {
                     .keyboardShortcut(.cancelAction)
                     .controlSize(.large)
 
-                Button("Set Length") {
+                Button("Set length") {
                     guard totalMinutes > 0 else { return }
                     onApply(hours, minutes)
                     dismiss()
