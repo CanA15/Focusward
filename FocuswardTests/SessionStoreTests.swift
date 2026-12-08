@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class SessionStoreTests: XCTestCase {
@@ -142,6 +143,31 @@ final class SessionStoreTests: XCTestCase {
 
         defaults.set("invalid", forKey: "statisticsClockFormat")
         XCTAssertEqual(SessionStore(defaults: defaults).statisticsClockFormat, .defaultFormat)
+    }
+
+    func testPersistsValidatesAndClearsSessionSleepPausesAndSleepStart() throws {
+        let defaults = try makeDefaults()
+        let store = SessionStore(defaults: defaults)
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let validPause = DateInterval(start: start.addingTimeInterval(60), duration: 300)
+        let tooLongPause = DateInterval(
+            start: start.addingTimeInterval(600),
+            duration: TimeInterval(FocusDuration.maximumMinutes * 60 + 60)
+        )
+        let outOfRangeStartPause = DateInterval(start: Date(timeIntervalSince1970: 1e20), duration: 60)
+
+        store.sessionStart = start
+        store.sessionEnd = start.addingTimeInterval(3_600)
+        store.sessionPauses = [validPause, tooLongPause, outOfRangeStartPause]
+        store.sessionSleepStart = start.addingTimeInterval(1_200)
+
+        let restored = SessionStore(defaults: defaults)
+        XCTAssertEqual(restored.sessionPauses, [validPause])
+        XCTAssertEqual(restored.sessionSleepStart, start.addingTimeInterval(1_200))
+
+        restored.clearSession()
+        XCTAssertEqual(restored.sessionPauses, [])
+        XCTAssertNil(restored.sessionSleepStart)
     }
 
 }

@@ -6,7 +6,6 @@ struct FocusSessionView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var newSiteText = ""
     @State private var isShowingCustomDuration = false
-    @State private var lastSessionStart: Date?
     @State private var completedMinutes: Int?
     @State private var completionToken = 0
     @State private var isShowingSaveNote = false
@@ -44,9 +43,6 @@ struct FocusSessionView: View {
                 }
             }
         }
-        .onChange(of: model.sessionStart, initial: true) { _, start in
-            if let start { lastSessionStart = start }
-        }
         .onChange(of: model.sessionEnd) { oldEnd, newEnd in
             showCompletionIfFinished(oldEnd: oldEnd, newEnd: newEnd)
         }
@@ -78,7 +74,8 @@ struct FocusSessionView: View {
 
     private var clock: some View {
         TimelineView(.animation(minimumInterval: 1, paused: !model.isSessionActive)) { context in
-            let seconds = model.isSessionActive
+            let seconds =
+                model.isSessionActive
                 ? model.sessionSecondsLeft(at: context.date)
                 : model.selectedDurationMinutes * 60
             Text(countdownText(seconds: seconds))
@@ -156,7 +153,7 @@ struct FocusSessionView: View {
                     HStack {
                         Text("\(Int((progress * 100).rounded()))% done")
                         Spacer()
-                        Text("\(shortDurationText(minutes: elapsedSeconds(at: context.date) / 60)) focused")
+                        Text("\(shortDurationText(minutes: model.sessionFocusedSeconds(at: context.date) / 60)) focused")
                     }
                     .font(StillnessFont.caption)
                     .foregroundStyle(StillnessColor.ink2)
@@ -234,12 +231,6 @@ struct FocusSessionView: View {
         }
     }
 
-    private func elapsedSeconds(at date: Date) -> Int {
-        guard let start = model.sessionStart else { return 0 }
-        let clampedDate = model.sessionEnd.map { min(date, $0) } ?? date
-        return max(0, Int(clampedDate.timeIntervalSince(start)))
-    }
-
     // MARK: - Websites
 
     private var websitesSection: some View {
@@ -307,8 +298,7 @@ struct FocusSessionView: View {
 
     /// A session that runs out on its own gets a short "Done" moment; ending early does not.
     private func showCompletionIfFinished(oldEnd: Date?, newEnd: Date?) {
-        guard let oldEnd, newEnd == nil, oldEnd <= Date().addingTimeInterval(1) else { return }
-        let minutes = max(1, Int((oldEnd.timeIntervalSince(lastSessionStart ?? oldEnd) / 60).rounded()))
+        guard oldEnd != nil, newEnd == nil, let minutes = model.lastCompletedSessionMinutes, minutes > 0 else { return }
         completionToken += 1
         let token = completionToken
         NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
@@ -336,7 +326,8 @@ private struct SessionDoneBadge: View {
                     .stroke(StillnessColor.accent.opacity(0.25), lineWidth: 1.5)
                 CheckmarkShape()
                     .trim(from: 0, to: drawn ? 1 : 0)
-                    .stroke(StillnessColor.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                    .stroke(
+                        StillnessColor.accent, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
             }
             .frame(width: 34, height: 34)
 
@@ -509,13 +500,16 @@ private struct CustomDurationModal: View {
                 .foregroundStyle(StillnessColor.ink2)
 
             HStack(spacing: 10) {
-                stepperButton(symbol: "minus", label: "Decrease \(title.lowercased())", isEnabled: canDecrease, action: onDecrease)
+                stepperButton(
+                    symbol: "minus", label: "Decrease \(title.lowercased())", isEnabled: canDecrease, action: onDecrease
+                )
                 Text("\(value)")
                     .font(StillnessFont.clockSmall)
                     .foregroundStyle(StillnessColor.ink)
                     .contentTransition(.numericText(value: Double(value)))
                     .frame(minWidth: 44)
-                stepperButton(symbol: "plus", label: "Increase \(title.lowercased())", isEnabled: canIncrease, action: onIncrease)
+                stepperButton(
+                    symbol: "plus", label: "Increase \(title.lowercased())", isEnabled: canIncrease, action: onIncrease)
             }
         }
         .padding(10)
@@ -523,7 +517,9 @@ private struct CustomDurationModal: View {
         .background(StillnessColor.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func stepperButton(symbol: String, label: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
+    private func stepperButton(symbol: String, label: String, isEnabled: Bool, action: @escaping () -> Void)
+        -> some View
+    {
         Button {
             withAnimation(numberAnimation) { action() }
         } label: {

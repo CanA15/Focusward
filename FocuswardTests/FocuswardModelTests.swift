@@ -520,6 +520,71 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(summary.topBlockedWebsites.map(\.attempts), [1, 1])
     }
 
+    func testExcludesSystemSleepFromLiveCompletedAndBadgeSessionStatistics() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let store = try makeStore()
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
+
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(90))
+        model.startSession()
+
+        // Awake 20m, asleep 40m, awake 30m -> 50m focused total.
+        currentTime = start.addingTimeInterval(20 * 60)
+        model.handleSystemSleep(at: currentTime)
+        XCTAssertEqual(model.sessionFocusedSeconds(at: start.addingTimeInterval(45 * 60)), 20 * 60)
+        XCTAssertEqual(model.statisticsSummary(for: .today, at: start.addingTimeInterval(45 * 60)).totalFocusSeconds, 20 * 60, accuracy: 0.1)
+
+        currentTime = start.addingTimeInterval(60 * 60)
+        model.handleSystemWake(at: currentTime)
+        XCTAssertEqual(model.sessionFocusedSeconds(at: start.addingTimeInterval(75 * 60)), 35 * 60)
+
+        currentTime = start.addingTimeInterval(90 * 60)
+        model.completeSessionIfExpired(at: currentTime)
+
+        let completed = model.statisticsSummary(for: .today, at: currentTime)
+        XCTAssertEqual(completed.totalFocusSeconds, 50 * 60, accuracy: 0.1)
+        XCTAssertEqual(completed.completedSessions, 1)
+        XCTAssertEqual(model.lastCompletedSessionMinutes, 50)
+    }
+
+    func testSleepingPastExpiryAndMidSessionRelaunchExcludeSleep() throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let store = try makeStore()
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { start })
+        model.addSessionSite("youtube.com")
+        model.selectDuration(.preset(120))
+        model.startSession()
+        model.handleSystemSleep(at: start.addingTimeInterval(15 * 60))
+
+        // Relaunch mid-session closes the pause up to relaunch time.
+        let midRelaunch = start.addingTimeInterval(45 * 60)
+        let midRestored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { midRelaunch })
+        XCTAssertTrue(midRestored.isSessionActive)
+        XCTAssertEqual(midRestored.sessionFocusedSeconds(at: midRelaunch), 15 * 60)
+        XCTAssertEqual(midRestored.sessionFocusedSeconds(at: start.addingTimeInterval(65 * 60)), 35 * 60)
+
+        // Relaunching after sleeping past expiry records only the 15m awake time.
+        let expiredStore = try makeStore()
+        let expiredModel = makeModel(browsers: FakeBrowsers(urls: []), store: expiredStore, now: { start })
+        expiredModel.addSessionSite("youtube.com")
+        expiredModel.selectDuration(.preset(120))
+        expiredModel.startSession()
+        expiredModel.handleSystemSleep(at: start.addingTimeInterval(15 * 60))
+
+        let wakeTime = start.addingTimeInterval(4 * 3_600)
+        let restored = makeModel(browsers: FakeBrowsers(urls: []), store: expiredStore, now: { wakeTime })
+        XCTAssertFalse(restored.isSessionActive)
+        XCTAssertEqual(restored.statisticsSummary(for: .today, at: wakeTime).totalFocusSeconds, 15 * 60, accuracy: 0.1)
+
+        // Waking while running produces the same awake total and badge duration.
+        expiredModel.handleSystemWake(at: wakeTime)
+        XCTAssertFalse(expiredModel.isSessionActive)
+        XCTAssertEqual(expiredModel.statisticsSummary(for: .today, at: wakeTime).totalFocusSeconds, 15 * 60, accuracy: 0.1)
+        XCTAssertEqual(expiredModel.lastCompletedSessionMinutes, 15)
+    }
+
     private func makeModel(
         browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }

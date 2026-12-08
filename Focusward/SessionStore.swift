@@ -9,6 +9,8 @@ final class SessionStore {
         static let unlockFrictionSeconds = "unlockFrictionSeconds"
         static let sessionStart = "sessionStart"
         static let sessionEnd = "sessionEnd"
+        static let sessionPauses = "sessionPauses"
+        static let sessionSleepStart = "sessionSleepStart"
         static let earlyEndReadyAt = "earlyEndReadyAt"
         static let earlyEndRemainingSeconds = "earlyEndRemainingSeconds"
         static let dailyLimits = "dailyLimits"
@@ -19,6 +21,7 @@ final class SessionStore {
     }
 
     private static let maxStoredSites = 500
+    static let maxStoredPauses = 500
 
     private let defaults: UserDefaults
 
@@ -46,11 +49,13 @@ final class SessionStore {
                     }
                     uniqueByDomain[normalized] = (uniqueByDomain[normalized] ?? false) || site.isBlocked
                 }
-                return uniqueByDomain
+                return
+                    uniqueByDomain
                     .map { SessionSite(domain: $0.key, isBlocked: $0.value) }
                     .sorted { $0.domain < $1.domain }
             }
-            return domains
+            return
+                domains
                 .compactMap(DomainMatcher.normalizeRule)
                 .reduce(into: Set<String>()) { set, domain in
                     if set.count < Self.maxStoredSites { set.insert(domain) }
@@ -88,6 +93,31 @@ final class SessionStore {
         set { set(newValue, forKey: Key.sessionEnd) }
     }
 
+    // Periods during the current session when the Mac slept. Unreadable or impossible values are dropped.
+    var sessionPauses: [DateInterval] {
+        get {
+            guard let data = defaults.data(forKey: Key.sessionPauses),
+                  let decoded = try? PropertyListDecoder().decode([DateInterval].self, from: data)
+            else {
+                return []
+            }
+            return Array(decoded.filter(Self.isValidPause).suffix(Self.maxStoredPauses))
+        }
+        set {
+            let bounded = Array(newValue.filter(Self.isValidPause).suffix(Self.maxStoredPauses))
+            if bounded.isEmpty {
+                defaults.removeObject(forKey: Key.sessionPauses)
+            } else {
+                try? savePlist(bounded, forKey: Key.sessionPauses)
+            }
+        }
+    }
+
+    var sessionSleepStart: Date? {
+        get { date(forKey: Key.sessionSleepStart) }
+        set { set(newValue, forKey: Key.sessionSleepStart) }
+    }
+
     var preferredDurationMinutes: Int {
         get {
             let stored = defaults.integer(forKey: Key.preferredDurationMinutes)
@@ -117,6 +147,8 @@ final class SessionStore {
     func clearSession() {
         sessionStart = nil
         sessionEnd = nil
+        sessionPauses = []
+        sessionSleepStart = nil
         // Earlier versions saved an early-end cooldown. Remove the stale values.
         defaults.removeObject(forKey: Key.earlyEndReadyAt)
         defaults.removeObject(forKey: Key.earlyEndRemainingSeconds)
@@ -136,6 +168,13 @@ final class SessionStore {
 
     private func savePlist<T: Encodable>(_ value: T, forKey key: String) throws {
         defaults.set(try PropertyListEncoder().encode(value), forKey: key)
+    }
+
+    private static func isValidPause(_ pause: DateInterval) -> Bool {
+        let start = pause.start.timeIntervalSince1970
+        return start.isFinite && start > 0 && start < Double(Int.max)
+            && pause.duration.isFinite && pause.duration > 0
+            && pause.duration <= TimeInterval(FocusDuration.maximumMinutes * 60)
     }
 
     private func date(forKey key: String) -> Date? {

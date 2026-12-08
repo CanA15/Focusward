@@ -46,7 +46,7 @@ The SwiftUI views use the shared tokens and components in `StillnessDesignSystem
 
 ## Local Statistics
 
-Focusward aggregates focus hours, completed sessions, aborted hold-to-unlock saves, and blocked attempt counts per normalized hostname in local `UserDefaults` (`focusStatistics`), retaining at most 90 days of history. Complete URLs, paths, query parameters, and page titles are never persisted.
+Focusward aggregates awake Block Session time, completed sessions, aborted hold-to-unlock saves, and blocked attempt counts per normalized hostname in local `UserDefaults` (`focusStatistics`), retaining at most 90 days of history. Complete URLs, paths, query parameters, and page titles are never persisted. Block Session time excludes system sleep intervals observed via `NSWorkspace` sleep/wake notifications and persisted while the session is active.
 
 "Most blocked" shows each website's blocked visits and its share of all blocked visits in the timeframe, so the shares add up to 100% across every website, including ones beyond the top eight. Focusward does not estimate time saved: a blocked tab says nothing about how long the visit would have lasted.
 

@@ -391,6 +391,53 @@ final class FocusStatisticsTests: XCTestCase {
         XCTAssertEqual(summary.bars[3].valueLabel, "2.0h")
     }
 
+    func testExcludesSleepPausesAndCreditsCompletionToTheDayOfLastAwakeSegment() throws {
+        var stats = FocusStatistics()
+        let start = try date(2026, 8, 27, 23, 0)
+        let end = try date(2026, 8, 28, 1, 0)
+        let sleep = DateInterval(start: try date(2026, 8, 27, 23, 20), end: end)
+
+        // Awake only on Aug 27 (20m), then asleep past midnight: completed session belongs to Aug 27.
+        stats.recordFocusSession(from: start, to: end, completed: true, excluding: [sleep], calendar: calendar)
+        let day1 = try XCTUnwrap(stats.dailyRecords["2026-08-27"])
+        XCTAssertEqual(day1.focusedSeconds, 20 * 60, accuracy: 0.1)
+        XCTAssertEqual(day1.completedSessions, 1)
+        XCTAssertNil(stats.dailyRecords["2026-08-28"])
+
+        // A sub-millisecond segment starting at exact midnight still credits today, not yesterday.
+        let midnight = try date(2026, 8, 28, 0, 0)
+        stats.recordFocusSession(from: midnight, to: midnight.addingTimeInterval(0.0005), completed: true, calendar: calendar)
+        XCTAssertEqual(stats.dailyRecords["2026-08-28"]?.completedSessions, 1)
+        XCTAssertEqual(stats.dailyRecords["2026-08-27"]?.completedSessions, 1)
+
+        // Overlapping pauses merge cleanly without double-subtracting.
+        let s2Start = try date(2026, 8, 29, 10, 0)
+        let s2End = try date(2026, 8, 29, 12, 0)
+        stats.recordFocusSession(
+            from: s2Start,
+            to: s2End,
+            completed: true,
+            excluding: [
+                DateInterval(start: try date(2026, 8, 29, 10, 30), end: try date(2026, 8, 29, 11, 15)),
+                DateInterval(start: try date(2026, 8, 29, 11, 0), end: try date(2026, 8, 29, 11, 30)),
+            ],
+            calendar: calendar
+        )
+        XCTAssertEqual(stats.dailyRecords["2026-08-29"]?.focusedSeconds ?? 0, 60 * 60, accuracy: 0.1)
+
+        // A session with zero awake seconds adds neither focus time nor a completed session.
+        let s3Start = try date(2026, 8, 30, 10, 0)
+        let s3End = try date(2026, 8, 30, 11, 0)
+        stats.recordFocusSession(
+            from: s3Start,
+            to: s3End,
+            completed: true,
+            excluding: [DateInterval(start: s3Start, end: s3End)],
+            calendar: calendar
+        )
+        XCTAssertNil(stats.dailyRecords["2026-08-30"])
+    }
+
     private func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) throws -> Date {
         try gmtDate(year, month, day, hour, minute)
     }

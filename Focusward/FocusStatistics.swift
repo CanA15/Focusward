@@ -180,10 +180,12 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         dailyRecords = Self.sanitizeKeys(raw)
     }
 
+    // Pauses are periods inside the session when the Mac slept. They count as neither focus time nor hours.
     mutating func recordFocusSession(
         from start: Date,
         to end: Date,
         completed: Bool,
+        excluding pauses: [DateInterval] = [],
         pruningRelativeTo referenceDate: Date? = nil,
         calendar: Calendar = .current
     ) {
@@ -192,23 +194,11 @@ struct FocusStatistics: Codable, Equatable, Sendable {
 
         // Cap any single recorded session to FocusDuration.maximumMinutes for defense-in-depth.
         let cappedEnd = min(end, start.addingTimeInterval(Self.maxSessionSeconds))
-        var cursor = start
-        var iterations = 0
-        let maxIterations = FocusDuration.maximumHours + 4
         var lastSegmentDayKey: String?
-
-        while cursor < cappedEnd && iterations < maxIterations {
-            iterations += 1
-            let dayKey = Self.dayKey(for: cursor, calendar: calendar)
-            let hour = calendar.component(.hour, from: cursor)
-            let nextHour = calendar.dateInterval(of: .hour, for: cursor)?.end ?? cursor.addingTimeInterval(3_600)
-            let segmentEnd = min(cappedEnd, nextHour)
-            let segmentSeconds = segmentEnd.timeIntervalSince(cursor)
-            guard segmentSeconds > 0 else { break }
-
-            updateRecord(forKey: dayKey) { $0.addFocusSeconds(segmentSeconds, hour: hour) }
-            lastSegmentDayKey = dayKey
-            cursor = segmentEnd
+        for segment in Self.awakeSegments(from: start, to: cappedEnd, excluding: pauses) {
+            if let dayKey = addFocusTime(from: segment.start, to: segment.end, calendar: calendar) {
+                lastSegmentDayKey = dayKey
+            }
         }
 
         if completed, let completionDayKey = lastSegmentDayKey {
@@ -216,6 +206,47 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         }
 
         pruneOlderRecords(relativeTo: max(cappedEnd, referenceDate ?? cappedEnd), calendar: calendar)
+    }
+
+    static func awakeSeconds(from start: Date, to end: Date, excluding pauses: [DateInterval]) -> TimeInterval {
+        awakeSegments(from: start, to: end, excluding: pauses).reduce(0) { $0 + $1.duration }
+    }
+
+    private mutating func addFocusTime(from start: Date, to end: Date, calendar: Calendar) -> String? {
+        var cursor = start
+        var iterations = 0
+        let maxIterations = FocusDuration.maximumHours + 4
+        var lastDayKey: String?
+
+        while cursor < end && iterations < maxIterations {
+            iterations += 1
+            let dayKey = Self.dayKey(for: cursor, calendar: calendar)
+            let hour = calendar.component(.hour, from: cursor)
+            let nextHour = calendar.dateInterval(of: .hour, for: cursor)?.end ?? cursor.addingTimeInterval(3_600)
+            let segmentEnd = min(end, nextHour)
+            let segmentSeconds = segmentEnd.timeIntervalSince(cursor)
+            guard segmentSeconds > 0 else { break }
+
+            updateRecord(forKey: dayKey) { $0.addFocusSeconds(segmentSeconds, hour: hour) }
+            lastDayKey = dayKey
+            cursor = segmentEnd
+        }
+        return lastDayKey
+    }
+
+    private static func awakeSegments(from start: Date, to end: Date, excluding pauses: [DateInterval]) -> [DateInterval] {
+        guard end > start else { return [] }
+        var segments: [DateInterval] = []
+        var cursor = start
+        for pause in pauses.sorted(by: { $0.start < $1.start }) {
+            let pauseStart = max(pause.start, start)
+            let pauseEnd = min(pause.end, end)
+            guard pauseEnd > pauseStart, pauseEnd > cursor else { continue }
+            if pauseStart > cursor { segments.append(DateInterval(start: cursor, end: pauseStart)) }
+            cursor = max(cursor, pauseEnd)
+        }
+        if end > cursor { segments.append(DateInterval(start: cursor, end: end)) }
+        return segments
     }
 
     mutating func recordBlockedAttempt(domain: String, at date: Date, calendar: Calendar = .current) {
@@ -236,6 +267,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         asOf date: Date,
         activeSessionStart: Date? = nil,
         activeSessionEnd: Date? = nil,
+        activeSessionPauses: [DateInterval] = [],
         clockFormat: StatisticsClockFormat = .defaultFormat,
         calendar: Calendar = .current
     ) -> StatisticsSummary {
@@ -249,6 +281,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
                     from: activeSessionStart,
                     to: effectiveEnd,
                     completed: isCompleted,
+                    excluding: activeSessionPauses,
                     pruningRelativeTo: date,
                     calendar: calendar
                 )

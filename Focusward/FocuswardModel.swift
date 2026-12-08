@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -32,6 +33,9 @@ final class FocuswardModel {
     private(set) var unlockFrictionDelay: UnlockFrictionDelay
     private(set) var sessionStart: Date?
     private(set) var sessionEnd: Date?
+    private(set) var sessionPauses: [DateInterval] = []
+    private(set) var sessionSleepStart: Date?
+    private(set) var lastCompletedSessionMinutes: Int?
     private(set) var automationMessage = "Ready"
     private(set) var redirectedTabCount = 0
     private(set) var dailyLimits: DailyLimits
@@ -59,6 +63,7 @@ final class FocuswardModel {
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var sessionExpiryTask: Task<Void, Never>?
     @ObservationIgnored private var recentRedirects: [RedirectTabKey: RecentRedirect] = [:]
+    @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
 
     // Tests turn off the automatic monitor and pass controlled dates.
     init(
@@ -99,6 +104,15 @@ final class FocuswardModel {
         reconcileRestoredState(at: currentDate)
         refreshDailyLimits(at: currentDate)
         updateMonitor()
+        if monitorsBrowsersAutomatically {
+            observeSystemSleep()
+        }
+    }
+
+    deinit {
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
     }
 
     var domains: [String] { sessionSites.filter(\.isBlocked).map(\.domain) }
@@ -127,6 +141,17 @@ final class FocuswardModel {
         let total = sessionEnd.timeIntervalSince(sessionStart)
         guard total > 0 else { return nil }
         return min(max(date.timeIntervalSince(sessionStart) / total, 0), 1)
+    }
+
+    func sessionFocusedSeconds(at date: Date) -> Int {
+        guard let sessionStart else { return 0 }
+        let clampedDate = sessionEnd.map { min(date, $0) } ?? date
+        let seconds = FocusStatistics.awakeSeconds(
+            from: sessionStart,
+            to: clampedDate,
+            excluding: effectiveSessionPauses(asOf: clampedDate)
+        )
+        return max(0, Int(seconds))
     }
 
     @discardableResult
@@ -192,10 +217,15 @@ final class FocuswardModel {
         let end = start.addingTimeInterval(TimeInterval(selectedDurationMinutes * 60))
         sessionStart = start
         sessionEnd = end
+        sessionPauses = []
+        sessionSleepStart = nil
+        lastCompletedSessionMinutes = nil
         redirectedTabCount = 0
         automationMessage = "Starting browser monitoring…"
         store.sessionStart = start
         store.sessionEnd = end
+        store.sessionPauses = []
+        store.sessionSleepStart = nil
         endDailyBreaksBlockedBySession()
         updateMonitor()
     }
@@ -307,6 +337,22 @@ final class FocuswardModel {
         finishSession(message: "Session complete", completed: true, at: end, pruningRelativeTo: checkDate)
     }
 
+    func handleSystemSleep(at date: Date? = nil) {
+        let sleepDate = date ?? now()
+        guard let start = sessionStart, let end = sessionEnd, sleepDate < end else { return }
+        guard sessionSleepStart == nil else { return }
+        let clampedStart = max(sleepDate, start)
+        sessionSleepStart = clampedStart
+        store.sessionSleepStart = clampedStart
+    }
+
+    func handleSystemWake(at date: Date? = nil) {
+        let wakeDate = date ?? now()
+        closeSleepPause(upTo: sessionEnd.map { min(wakeDate, $0) } ?? wakeDate)
+        completeSessionIfExpired(at: wakeDate)
+        refreshDailyLimits(at: wakeDate)
+    }
+
     func recordFrictionSave() {
         statistics.recordFrictionSave(at: now())
         persistStatistics()
@@ -322,11 +368,14 @@ final class FocuswardModel {
         at date: Date? = nil,
         calendar: Calendar = .current
     ) -> StatisticsSummary {
-        statistics.summary(
+        let targetDate = date ?? now()
+        let effectiveEnd = sessionEnd.map { min(targetDate, $0) } ?? targetDate
+        return statistics.summary(
             for: timeframe,
-            asOf: date ?? now(),
+            asOf: targetDate,
             activeSessionStart: sessionStart,
             activeSessionEnd: sessionEnd,
+            activeSessionPauses: effectiveSessionPauses(asOf: effectiveEnd),
             clockFormat: statisticsClockFormat,
             calendar: calendar
         )
@@ -410,19 +459,35 @@ final class FocuswardModel {
     }
 
     private func reconcileRestoredState(at currentDate: Date) {
-        if let storedEnd = store.sessionEnd, storedEnd > currentDate {
-            sessionStart = store.sessionStart
-            sessionEnd = storedEnd
-        } else {
-            if let storedStart = store.sessionStart, let storedEnd = store.sessionEnd, storedEnd > storedStart {
+        sessionStart = store.sessionStart
+        sessionEnd = store.sessionEnd
+        sessionPauses = store.sessionPauses
+        sessionSleepStart = store.sessionSleepStart
+
+        guard let storedEnd = sessionEnd else {
+            sessionStart = nil
+            sessionPauses = []
+            sessionSleepStart = nil
+            store.clearSession()
+            return
+        }
+
+        closeSleepPause(upTo: min(currentDate, storedEnd))
+        if storedEnd <= currentDate {
+            if let start = sessionStart, storedEnd > start {
                 statistics.recordFocusSession(
-                    from: storedStart,
+                    from: start,
                     to: storedEnd,
                     completed: true,
+                    excluding: sessionPauses,
                     pruningRelativeTo: currentDate
                 )
                 persistStatistics()
             }
+            sessionStart = nil
+            sessionEnd = nil
+            sessionPauses = []
+            sessionSleepStart = nil
             store.clearSession()
         }
     }
@@ -519,20 +584,65 @@ final class FocuswardModel {
     ) {
         let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
         let pruneReference = referenceDate ?? effectiveEnd
+        let pauses = effectiveSessionPauses(asOf: effectiveEnd)
         if let start = sessionStart, effectiveEnd > start {
+            let awakeSeconds = FocusStatistics.awakeSeconds(from: start, to: effectiveEnd, excluding: pauses)
+            lastCompletedSessionMinutes = completed && awakeSeconds > 0
+                ? max(1, Int((awakeSeconds / 60).rounded()))
+                : nil
             statistics.recordFocusSession(
                 from: start,
                 to: effectiveEnd,
                 completed: completed,
+                excluding: pauses,
                 pruningRelativeTo: pruneReference
             )
             persistStatistics()
+        } else {
+            lastCompletedSessionMinutes = nil
         }
         sessionStart = nil
         sessionEnd = nil
+        sessionPauses = []
+        sessionSleepStart = nil
         store.clearSession()
         automationMessage = message
         updateMonitor()
+    }
+
+    private func closeSleepPause(upTo endDate: Date) {
+        guard let sleepStart = sessionSleepStart else { return }
+        if endDate > sleepStart {
+            sessionPauses.append(DateInterval(start: sleepStart, end: endDate))
+            store.sessionPauses = sessionPauses
+            sessionPauses = store.sessionPauses
+        }
+        sessionSleepStart = nil
+        store.sessionSleepStart = nil
+    }
+
+    private func effectiveSessionPauses(asOf date: Date) -> [DateInterval] {
+        guard let sleepStart = sessionSleepStart, date > sleepStart else { return sessionPauses }
+        return sessionPauses + [DateInterval(start: sleepStart, end: date)]
+    }
+
+    private func observeSystemSleep() {
+        let center = NSWorkspace.shared.notificationCenter
+        let willSleep = center.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleSystemSleep() }
+        }
+        let didWake = center.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleSystemWake() }
+        }
+        workspaceObservers = [willSleep, didWake]
     }
 
     private func endDailyBreaksBlockedBySession() {
