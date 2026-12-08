@@ -24,17 +24,16 @@ enum StatisticsClockFormat: String, CaseIterable, Codable, Identifiable, Sendabl
 
     var id: Self { self }
 
-    var todayBucketLabels: [String] {
+    var todayBucketAxisLabels: [String] {
         switch self {
-        case .twelveHour: ["12 AM", "4 AM", "8 AM", "12 PM", "4 PM", "8 PM"]
-        case .twentyFourHour: ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"]
+        case .twelveHour: ["12 AM–4 AM", "4 AM–8 AM", "8 AM–12 PM", "12 PM–4 PM", "4 PM–8 PM", "8 PM–12 AM"]
+        case .twentyFourHour:
+            ["00:00–04:00", "04:00–08:00", "08:00–12:00", "12:00–16:00", "16:00–20:00", "20:00–24:00"]
         }
     }
 
     var todayBucketRangeLabels: [String] {
-        let labels = todayBucketLabels
-        let endLabel = self == .twelveHour ? "12 AM" : "24:00"
-        return zip(labels, labels.dropFirst() + [endLabel]).map { "\($0) – \($1)" }
+        todayBucketAxisLabels.map { $0.replacingOccurrences(of: "–", with: " – ") }
     }
 }
 
@@ -43,9 +42,11 @@ struct FocusChartBar: Equatable, Identifiable, Sendable {
     let axisLabel: String
     let tooltipLabel: String
     let valueLabel: String
-    let hours: Double
+    let seconds: TimeInterval
     let isPeak: Bool
     let showsAxisLabel: Bool
+
+    var hours: Double { seconds / 3_600.0 }
 }
 
 struct BlockedWebsiteStat: Equatable, Identifiable, Sendable {
@@ -59,6 +60,7 @@ struct BlockedWebsiteStat: Equatable, Identifiable, Sendable {
 
 struct StatisticsSummary: Equatable, Sendable {
     let timeframe: StatisticsTimeframe
+    let dateRangeLabel: String
     let totalFocusSeconds: TimeInterval
     let completedSessions: Int
     let hasActiveSession: Bool
@@ -304,6 +306,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         let totalBlocks = domainCounts.values.reduce(0, +)
         return StatisticsSummary(
             timeframe: timeframe,
+            dateRangeLabel: Self.dateRangeLabel(for: timeframe, dates: currentDates, calendar: calendar),
             totalFocusSeconds: totalFocus,
             completedSessions: completedSessions,
             hasActiveSession: hasActiveSession,
@@ -402,8 +405,20 @@ struct FocusStatistics: Codable, Equatable, Sendable {
     static func formatFocusDuration(_ seconds: TimeInterval) -> String {
         guard seconds.isFinite, seconds > 0 else { return "0m" }
         let capped = min(seconds, TimeInterval(maxRetainedDays) * DailyStatisticsRecord.maxDailyFocusSeconds)
-        let totalMinutes = max(0, Int((capped / 60).rounded(.down)))
-        return totalMinutes == 0 ? "<1m" : shortDurationText(minutes: totalMinutes)
+        let totalSeconds = Int(capped.rounded())
+        guard totalSeconds > 0 else { return "<1s" }
+
+        let hours = totalSeconds / 3_600
+        let minutes = (totalSeconds % 3_600) / 60
+        let remainderSeconds = totalSeconds % 60
+
+        if hours > 0 {
+            return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+        }
+        if minutes > 0 {
+            return remainderSeconds > 0 ? "\(minutes)m \(remainderSeconds)s" : "\(minutes)m"
+        }
+        return "\(remainderSeconds)s"
     }
 
     static func formatPercentShare(_ share: Double) -> String {
@@ -439,7 +454,11 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         guard count > 0 else { return [] }
         return (0..<count).compactMap { calendar.date(byAdding: .day, value: -(count - 1 - $0), to: endDayStart) }
     }
+}
 
+// MARK: - Chart & Key Helpers
+
+extension FocusStatistics {
     private static func buildBars(
         timeframe: StatisticsTimeframe,
         dates: [Date],
@@ -448,61 +467,114 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         calendar: Calendar
     ) -> [FocusChartBar] {
         if timeframe == .today {
-            let record = dates.last.flatMap { records[dayKey(for: $0, calendar: calendar)] }
-            let labels = clockFormat.todayBucketLabels
-            let ranges = clockFormat.todayBucketRangeLabels
-            let bucketSeconds: [TimeInterval] = (0..<6).map { bucket in
-                let startHour = bucket * 4
-                return (startHour..<(startHour + 4)).reduce(0.0) { $0 + (record?.focusedSecondsByHour[$1] ?? 0) }
-            }
-            let maxSeconds = bucketSeconds.max() ?? 0
-            let peakIndex = maxSeconds > 0 ? bucketSeconds.firstIndex(of: maxSeconds) : nil
-            return bucketSeconds.enumerated().map { idx, seconds in
-                FocusChartBar(
-                    id: "bucket-\(idx)",
-                    axisLabel: labels[idx],
-                    tooltipLabel: ranges[idx],
-                    valueLabel: formatFocusDuration(seconds),
-                    hours: seconds / 3_600.0,
-                    isPeak: idx == peakIndex,
-                    showsAxisLabel: true
-                )
-            }
+            return buildTodayBars(dates: dates, records: records, clockFormat: clockFormat, calendar: calendar)
         }
+        return buildDailyBars(timeframe: timeframe, dates: dates, records: records, calendar: calendar)
+    }
 
+    private static func buildTodayBars(
+        dates: [Date],
+        records: [String: DailyStatisticsRecord],
+        clockFormat: StatisticsClockFormat,
+        calendar: Calendar
+    ) -> [FocusChartBar] {
+        let record = dates.last.flatMap { records[dayKey(for: $0, calendar: calendar)] }
+        let labels = clockFormat.todayBucketAxisLabels
+        let ranges = clockFormat.todayBucketRangeLabels
+        let bucketSeconds: [TimeInterval] = (0..<6).map { bucket in
+            let startHour = bucket * 4
+            return (startHour..<(startHour + 4)).reduce(0.0) { $0 + (record?.focusedSecondsByHour[$1] ?? 0) }
+        }
+        let maxSeconds = bucketSeconds.max() ?? 0
+        let peakIndex = maxSeconds > 0 ? bucketSeconds.firstIndex(of: maxSeconds) : nil
+        return bucketSeconds.enumerated().map { idx, seconds in
+            FocusChartBar(
+                id: "bucket-\(idx)",
+                axisLabel: labels[idx],
+                tooltipLabel: ranges[idx],
+                valueLabel: formatFocusDuration(seconds),
+                seconds: seconds,
+                isPeak: idx == peakIndex,
+                showsAxisLabel: true
+            )
+        }
+    }
+
+    private static func buildDailyBars(
+        timeframe: StatisticsTimeframe,
+        dates: [Date],
+        records: [String: DailyStatisticsRecord],
+        calendar: Calendar
+    ) -> [FocusChartBar] {
         let keys = dates.map { dayKey(for: $0, calendar: calendar) }
         let daySeconds = keys.map { records[$0]?.focusedSeconds ?? 0 }
         let maxSeconds = daySeconds.max() ?? 0
         let peakIndex = maxSeconds > 0 ? daySeconds.lastIndex(of: maxSeconds) : nil
-        let weekdaySymbols = calendar.shortWeekdaySymbols
+        let localized = calendarWithLocale(calendar)
         let lastIndex = max(0, dates.count - 1)
 
         return dates.enumerated().map { idx, day in
-            let key = keys[idx]
             let seconds = daySeconds[idx]
+            let monthDay = shortMonthDay(for: day, calendar: localized)
             let axisLabel: String
             let tooltipLabel: String
             let showsAxisLabel: Bool
             if timeframe == .sevenDays {
-                let weekday = calendar.component(.weekday, from: day)
-                axisLabel = (1...weekdaySymbols.count).contains(weekday) ? weekdaySymbols[weekday - 1] : ""
-                tooltipLabel = axisLabel
+                let weekday = shortWeekday(for: day, calendar: localized)
+                axisLabel = weekday
+                tooltipLabel = weekday.isEmpty ? monthDay : "\(weekday), \(monthDay)"
                 showsAxisLabel = true
             } else {
-                axisLabel = "\(calendar.component(.day, from: day))"
-                tooltipLabel = key
+                axisLabel = monthDay
+                tooltipLabel = monthDay
                 showsAxisLabel = idx == 0 || idx == lastIndex || (idx % 7 == 0 && lastIndex - idx >= 3)
             }
             return FocusChartBar(
-                id: key,
+                id: keys[idx],
                 axisLabel: axisLabel,
                 tooltipLabel: tooltipLabel,
                 valueLabel: formatFocusDuration(seconds),
-                hours: seconds / 3_600.0,
+                seconds: seconds,
                 isPeak: idx == peakIndex,
                 showsAxisLabel: showsAxisLabel
             )
         }
+    }
+
+    private static func dateRangeLabel(
+        for timeframe: StatisticsTimeframe,
+        dates: [Date],
+        calendar: Calendar
+    ) -> String {
+        guard let first = dates.first, let last = dates.last else { return "" }
+        let localized = calendarWithLocale(calendar)
+        let endLabel = shortMonthDay(for: last, calendar: localized)
+        if timeframe == .today {
+            let weekday = shortWeekday(for: last, calendar: localized)
+            return weekday.isEmpty ? endLabel : "\(weekday), \(endLabel)"
+        }
+        return "\(shortMonthDay(for: first, calendar: localized)) – \(endLabel)"
+    }
+
+    private static func calendarWithLocale(_ calendar: Calendar) -> Calendar {
+        guard calendar.locale?.identifier.isEmpty != false else { return calendar }
+        var localized = calendar
+        localized.locale = Locale(identifier: "en_US_POSIX")
+        return localized
+    }
+
+    private static func shortWeekday(for date: Date, calendar: Calendar) -> String {
+        let symbols = calendar.shortWeekdaySymbols
+        let weekday = calendar.component(.weekday, from: date)
+        return (1...symbols.count).contains(weekday) ? symbols[weekday - 1] : ""
+    }
+
+    private static func shortMonthDay(for date: Date, calendar: Calendar) -> String {
+        let symbols = calendar.shortMonthSymbols
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        guard (1...symbols.count).contains(month) else { return "\(day)" }
+        return "\(symbols[month - 1]) \(day)"
     }
 
     private static func sanitizeKeys(_ raw: [String: DailyStatisticsRecord]) -> [String: DailyStatisticsRecord] {

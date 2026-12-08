@@ -4,6 +4,7 @@ struct StatisticsView: View {
     @Environment(FocuswardModel.self) private var model
     @State private var timeframe: StatisticsTimeframe = .sevenDays
     @State private var timelineOrigin = Date()
+    @State private var hoveredBarID: String?
 
     var body: some View {
         StillnessPage {
@@ -28,6 +29,7 @@ struct StatisticsView: View {
                 .transaction(value: timeframe) { $0.animation = nil }
             }
         }
+        .onChange(of: timeframe) { _, _ in hoveredBarID = nil }
     }
 
     private func kpiRow(summary: StatisticsSummary) -> some View {
@@ -80,19 +82,28 @@ struct StatisticsView: View {
     }
 
     private func focusChart(summary: StatisticsSummary) -> some View {
-        let maxHours = max(summary.bars.map(\.hours).max() ?? 0, 0.25)
+        let maxSeconds = max(summary.bars.map(\.seconds).max() ?? 0, 60)
         let peakBar = summary.bars.first(where: \.isPeak)
+        let hoveredBar = hoveredBarID.flatMap { id in summary.bars.first { $0.id == id } }
         let isDense = timeframe == .thirtyDays
+        let lastIndex = max(0, summary.bars.count - 1)
 
         return StillnessGroup {
             VStack(alignment: .leading, spacing: 12) {
-                chartHeader(peakBar: peakBar)
+                chartHeader(summary: summary, peakBar: peakBar, hoveredBar: hoveredBar)
 
                 GeometryReader { proxy in
                     let barAreaHeight = max(40, proxy.size.height - (isDense ? 20 : 40))
                     HStack(alignment: .bottom, spacing: isDense ? 3 : 10) {
-                        ForEach(summary.bars) { bar in
-                            chartBar(bar, maxHours: maxHours, barAreaHeight: barAreaHeight, isDense: isDense)
+                        ForEach(Array(summary.bars.enumerated()), id: \.element.id) { index, bar in
+                            chartBar(
+                                bar,
+                                index: index,
+                                lastIndex: lastIndex,
+                                maxSeconds: maxSeconds,
+                                barAreaHeight: barAreaHeight,
+                                isDense: isDense
+                            )
                         }
                     }
                 }
@@ -104,13 +115,37 @@ struct StatisticsView: View {
         }
     }
 
-    private func chartHeader(peakBar: FocusChartBar?) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+    private func chartHeader(
+        summary: StatisticsSummary,
+        peakBar: FocusChartBar?,
+        hoveredBar: FocusChartBar?
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
             Text("Block sessions")
                 .font(StillnessFont.bodySemibold)
                 .foregroundStyle(StillnessColor.ink)
+                .lineLimit(1)
+
+            if !summary.dateRangeLabel.isEmpty {
+                Text(summary.dateRangeLabel)
+                    .font(StillnessFont.caption)
+                    .foregroundStyle(StillnessColor.ink2)
+                    .lineLimit(1)
+            }
 
             Spacer(minLength: 8)
+
+            if let hoveredBar {
+                Text("\(hoveredBar.tooltipLabel) · \(hoveredBar.valueLabel)")
+                    .font(StillnessFont.captionMedium)
+                    .foregroundStyle(StillnessColor.ink)
+                    .lineLimit(1)
+            } else if let peakBar, peakBar.seconds > 0 {
+                Text("Peak \(peakBar.tooltipLabel) · \(peakBar.valueLabel)")
+                    .font(StillnessFont.caption)
+                    .foregroundStyle(StillnessColor.ink2)
+                    .lineLimit(1)
+            }
 
             if timeframe == .today {
                 StillnessSegmentedControl(
@@ -121,33 +156,41 @@ struct StatisticsView: View {
                 ) { model.setStatisticsClockFormat($0) }
                 .help("Switch between 12-hour and 24-hour clock")
             }
-
-            if let peakBar, peakBar.hours > 0 {
-                Text("Peak \(peakBar.tooltipLabel) · \(peakBar.valueLabel)")
-                    .font(StillnessFont.caption)
-                    .foregroundStyle(StillnessColor.ink2)
-                    .lineLimit(1)
-            }
         }
         .frame(height: 24)
     }
 
     private func chartBar(
         _ bar: FocusChartBar,
-        maxHours: Double,
+        index: Int,
+        lastIndex: Int,
+        maxSeconds: TimeInterval,
         barAreaHeight: CGFloat,
         isDense: Bool
     ) -> some View {
-        let fraction = bar.hours > 0 ? min(max(bar.hours / maxHours, 0.04), 1.0) : 0
-        let barHeight = bar.hours > 0 ? max(4, barAreaHeight * fraction) : 3
+        let hasValue = bar.seconds > 0
+        let isHovered = hoveredBarID == bar.id
+        let fraction = hasValue ? min(max(bar.seconds / maxSeconds, 0.05), 1.0) : 0
+        let barHeight = hasValue ? max(6, barAreaHeight * fraction) : 3
+        let axisAlignment: Alignment =
+            if isDense && index == 0 {
+                .leading
+            } else if isDense && index == lastIndex {
+                .trailing
+            } else {
+                .center
+            }
 
         return VStack(spacing: 6) {
             if !isDense {
-                Text(bar.valueLabel)
-                    .font(bar.isPeak ? StillnessFont.microSemibold : StillnessFont.micro)
-                    .foregroundStyle(bar.isPeak ? StillnessColor.accent : StillnessColor.ink2)
+                Text(hasValue ? bar.valueLabel : " ")
+                    .font(bar.isPeak || isHovered ? StillnessFont.microSemibold : StillnessFont.micro)
+                    .foregroundStyle(
+                        bar.isPeak ? StillnessColor.accent : (isHovered ? StillnessColor.ink : StillnessColor.ink2)
+                    )
                     .lineLimit(1)
                     .fixedSize()
+                    .opacity(hasValue ? 1 : 0)
             }
 
             UnevenRoundedRectangle(
@@ -157,24 +200,40 @@ struct StatisticsView: View {
                 topTrailingRadius: isDense ? 3 : 5,
                 style: .continuous
             )
-            .fill(bar.isPeak && bar.hours > 0 ? StillnessColor.accent : StillnessColor.fill2)
+            .fill(barFill(bar: bar, hasValue: hasValue, isHovered: isHovered))
             .frame(maxWidth: 34)
             .frame(height: barHeight)
 
             // Labels overlay a fixed-height slot so a wide date never widens a thin 30-day bar.
             Color.clear
                 .frame(height: 14)
-                .overlay {
+                .overlay(alignment: axisAlignment) {
                     Text(bar.showsAxisLabel ? bar.axisLabel : " ")
                         .font(StillnessFont.micro)
-                        .foregroundStyle(StillnessColor.ink2)
+                        .foregroundStyle(isHovered ? StillnessColor.ink : StillnessColor.ink2)
                         .lineLimit(1)
                         .fixedSize()
                         .opacity(bar.showsAxisLabel ? 1 : 0)
                 }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            if hovering {
+                hoveredBarID = bar.id
+            } else if hoveredBarID == bar.id {
+                hoveredBarID = nil
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(bar.tooltipLabel), \(bar.valueLabel)\(bar.isPeak && hasValue ? ", peak" : "")")
         .help("\(bar.tooltipLabel): \(bar.valueLabel)")
+    }
+
+    private func barFill(bar: FocusChartBar, hasValue: Bool, isHovered: Bool) -> Color {
+        if bar.isPeak && hasValue { return StillnessColor.accent }
+        if hasValue { return isHovered ? StillnessColor.ink2 : StillnessColor.fill2 }
+        return isHovered ? StillnessColor.fill2 : StillnessColor.fill
     }
 
     private func mostBlockedSection(summary: StatisticsSummary) -> some View {

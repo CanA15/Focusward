@@ -54,6 +54,7 @@ final class FocuswardModel {
     let browserAutomation: any BrowserTabAutomation
     let monitorsBrowsersAutomatically: Bool
     let now: () -> Date
+    let calendar: Calendar
     @ObservationIgnored var monitorTask: Task<Void, Never>?
     @ObservationIgnored var sessionExpiryTask: Task<Void, Never>?
     @ObservationIgnored var recentRedirects: [RedirectTabKey: RecentRedirect] = [:]
@@ -64,13 +65,15 @@ final class FocuswardModel {
         store: SessionStore = SessionStore(),
         browserAutomation: any BrowserTabAutomation = BrowserAutomation(),
         monitorsBrowsersAutomatically: Bool = true,
-        now: @escaping () -> Date = { Date() }
+        now: @escaping () -> Date = { Date() },
+        calendar: Calendar = .current
     ) {
         let currentDate = now()
         self.store = store
         self.browserAutomation = browserAutomation
         self.monitorsBrowsersAutomatically = monitorsBrowsersAutomatically
         self.now = now
+        self.calendar = calendar
         self.sessionSites = store.sessionSites
         self.unlockFrictionDelay = store.unlockFrictionDelay
         self.statisticsClockFormat = store.statisticsClockFormat
@@ -364,7 +367,7 @@ extension FocuswardModel {
     }
 
     func recordFrictionSave() {
-        statistics.recordFrictionSave(at: now())
+        statistics.recordFrictionSave(at: now(), calendar: calendar)
         persistStatistics()
     }
 
@@ -376,7 +379,7 @@ extension FocuswardModel {
     func statisticsSummary(
         for timeframe: StatisticsTimeframe,
         at date: Date? = nil,
-        calendar: Calendar = .current
+        calendar: Calendar? = nil
     ) -> StatisticsSummary {
         let targetDate = date ?? now()
         let effectiveEnd = sessionEnd.map { min(targetDate, $0) } ?? targetDate
@@ -387,12 +390,12 @@ extension FocuswardModel {
             activeSessionEnd: sessionEnd,
             activeSessionPauses: effectiveSessionPauses(asOf: effectiveEnd),
             clockFormat: statisticsClockFormat,
-            calendar: calendar
+            calendar: calendar ?? self.calendar
         )
     }
 
     func recordBlockedAttempt(domain: String, at date: Date) {
-        statistics.recordBlockedAttempt(domain: domain, at: date)
+        statistics.recordBlockedAttempt(domain: domain, at: date, calendar: calendar)
     }
 
     func applyMonitoringOutcome(
@@ -436,7 +439,8 @@ extension FocuswardModel {
                     to: storedEnd,
                     completed: true,
                     excluding: sessionPauses,
-                    pruningRelativeTo: currentDate
+                    pruningRelativeTo: currentDate,
+                    calendar: calendar
                 )
                 persistStatistics()
             }
@@ -479,7 +483,8 @@ extension FocuswardModel {
                 to: effectiveEnd,
                 completed: completed,
                 excluding: pauses,
-                pruningRelativeTo: pruneReference
+                pruningRelativeTo: pruneReference,
+                calendar: calendar
             )
             persistStatistics()
         } else {

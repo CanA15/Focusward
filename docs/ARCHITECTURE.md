@@ -46,7 +46,7 @@ SwiftUI views use the shared tokens and components in `StillnessDesignSystem.swi
 
 Focusward stores up to 90 days of local aggregates in `UserDefaults` (`focusStatistics`): awake Block Session time per day and hour, completed sessions, cancelled hold-to-unlock saves, and blocked visit counts per normalized hostname. Full URLs, paths, query parameters, and page titles are never saved.
 
-Block Session time excludes system sleep intervals (observed via `NSWorkspace` sleep/wake notifications and persisted while the session is active) and uses the same duration formatting across both KPI totals and chart bars. 7-day and 30-day trend percentages prorate the prior window's final day by the elapsed fraction of today and require at least 30 minutes of prior session time.
+Block Session time excludes system sleep intervals (observed via `NSWorkspace` sleep/wake notifications and persisted while the session is active) and uses consistent second/minute/hour duration formatting across KPI totals, chart bars, and the live Block Session readout. Today bars label each 4-hour time range directly (`AM/PM` or `24h`), while 7-day and 30-day charts show their date window and calendar dates. 7-day and 30-day trend percentages prorate the prior window's final day by the elapsed fraction of today and require at least 30 minutes of prior session time.
 
 **Most blocked** shows each website's blocked visits and its share of all blocked visits in the timeframe, so shares sum to 100% across all sites (including those beyond the top eight). Focusward doesn't estimate time saved, since a blocked visit reveals nothing about how long the stay would have lasted. Overlapping rules are rejected in both Block Sessions and Daily Limits so visits don't split across subdomains.
 

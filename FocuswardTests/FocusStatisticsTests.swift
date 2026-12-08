@@ -200,9 +200,19 @@ final class FocusStatisticsTests: XCTestCase {
 
         XCTAssertEqual(FocusStatistics.formatFocusDuration(.nan), "0m")
         XCTAssertEqual(FocusStatistics.formatFocusDuration(.infinity), "0m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(-.infinity), "0m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(-5), "0m")
         XCTAssertEqual(FocusStatistics.formatFocusDuration(0), "0m")
-        XCTAssertEqual(FocusStatistics.formatFocusDuration(45), "<1m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(0.3), "<1s")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(1), "1s")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(45), "45s")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(59.4), "59s")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(59.6), "1m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(90), "1m 30s")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(1_499.9999998), "25m")
         XCTAssertEqual(FocusStatistics.formatFocusDuration(45 * 60), "45m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(59 * 60 + 59), "59m 59s")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(3_599.9999998), "1h")
         XCTAssertEqual(FocusStatistics.formatFocusDuration(3_600), "1h")
         XCTAssertEqual(FocusStatistics.formatFocusDuration(90 * 60), "1h 30m")
     }
@@ -212,10 +222,25 @@ final class FocusStatisticsTests: XCTestCase {
         let today = try date(2026, 8, 27, 15, 0)
 
         let twelveHour = stats.summary(for: .today, asOf: today, clockFormat: .twelveHour, calendar: calendar)
-        XCTAssertEqual(twelveHour.bars.map(\.axisLabel), ["12 AM", "4 AM", "8 AM", "12 PM", "4 PM", "8 PM"])
+        XCTAssertEqual(twelveHour.dateRangeLabel, "Thu, Aug 27")
+        XCTAssertEqual(
+            twelveHour.bars.map(\.axisLabel),
+            ["12 AM–4 AM", "4 AM–8 AM", "8 AM–12 PM", "12 PM–4 PM", "4 PM–8 PM", "8 PM–12 AM"]
+        )
+        XCTAssertEqual(
+            twelveHour.bars.map(\.tooltipLabel),
+            ["12 AM – 4 AM", "4 AM – 8 AM", "8 AM – 12 PM", "12 PM – 4 PM", "4 PM – 8 PM", "8 PM – 12 AM"]
+        )
 
         let twentyFourHour = stats.summary(for: .today, asOf: today, clockFormat: .twentyFourHour, calendar: calendar)
-        XCTAssertEqual(twentyFourHour.bars.map(\.axisLabel), ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00"])
+        XCTAssertEqual(
+            twentyFourHour.bars.map(\.axisLabel),
+            ["00:00–04:00", "04:00–08:00", "08:00–12:00", "12:00–16:00", "16:00–20:00", "20:00–24:00"]
+        )
+        XCTAssertEqual(
+            twentyFourHour.bars.map(\.tooltipLabel),
+            ["00:00 – 04:00", "04:00 – 08:00", "08:00 – 12:00", "12:00 – 16:00", "16:00 – 20:00", "20:00 – 24:00"]
+        )
     }
 
     func testCompletedSessionEndingAtExactMidnightCountsOnTheDayItRan() throws {
@@ -433,8 +458,8 @@ extension FocusStatisticsTests {
         let start = try date(2026, 8, 27, 16, 0)
         stats.recordFocusSession(from: start, to: start.addingTimeInterval(45), completed: false, calendar: calendar)
         let subMinute = stats.summary(for: .today, asOf: start.addingTimeInterval(60), calendar: calendar)
-        XCTAssertEqual(FocusStatistics.formatFocusDuration(subMinute.totalFocusSeconds), "<1m")
-        XCTAssertEqual(subMinute.bars[4].valueLabel, "<1m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(subMinute.totalFocusSeconds), "45s")
+        XCTAssertEqual(subMinute.bars[4].valueLabel, "45s")
         XCTAssertFalse(subMinute.hasActiveSession)
 
         // Clock stepping before activeSessionStart does not report an active session.
@@ -456,6 +481,20 @@ extension FocusStatisticsTests {
         )
         XCTAssertTrue(active.hasActiveSession)
 
+        // A 25m session crossing a 4-hour bucket boundary at :30 seconds preserves exact seconds in each bucket.
+        var split = FocusStatistics()
+        let splitStart = try date(2026, 8, 27, 15, 40).addingTimeInterval(30)
+        split.recordFocusSession(
+            from: splitStart,
+            to: splitStart.addingTimeInterval(25 * 60),
+            completed: true,
+            calendar: calendar
+        )
+        let splitSummary = split.summary(for: .today, asOf: try date(2026, 8, 27, 18, 0), calendar: calendar)
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(splitSummary.totalFocusSeconds), "25m")
+        XCTAssertEqual(splitSummary.bars[3].valueLabel, "19m 30s")
+        XCTAssertEqual(splitSummary.bars[4].valueLabel, "5m 30s")
+
         // Three 45m sessions display 45m on each bar against a 2h 15m total.
         var multi = FocusStatistics()
         for hour in [9, 13, 17] {
@@ -467,6 +506,35 @@ extension FocusStatisticsTests {
         XCTAssertEqual(
             [multiSummary.bars[2].valueLabel, multiSummary.bars[3].valueLabel, multiSummary.bars[4].valueLabel],
             ["45m", "45m", "45m"])
+    }
+
+    func testSevenDayAndThirtyDayAxisTooltipAndDateRangeLabels() throws {
+        var stats = FocusStatistics()
+        let today = try date(2026, 12, 8, 18, 15)
+        stats.recordFocusSession(
+            from: try date(2026, 12, 8, 17, 0),
+            to: try date(2026, 12, 8, 17, 25),
+            completed: true,
+            calendar: calendar
+        )
+
+        let week = stats.summary(for: .sevenDays, asOf: today, calendar: calendar)
+        XCTAssertEqual(week.dateRangeLabel, "Dec 2 – Dec 8")
+        XCTAssertEqual(week.bars.map(\.axisLabel), ["Wed", "Thu", "Fri", "Sat", "Sun", "Mon", "Tue"])
+        XCTAssertEqual(
+            week.bars.map(\.tooltipLabel),
+            ["Wed, Dec 2", "Thu, Dec 3", "Fri, Dec 4", "Sat, Dec 5", "Sun, Dec 6", "Mon, Dec 7", "Tue, Dec 8"]
+        )
+        XCTAssertEqual(week.bars.first(where: \.isPeak)?.tooltipLabel, "Tue, Dec 8")
+
+        let month = stats.summary(for: .thirtyDays, asOf: today, calendar: calendar)
+        XCTAssertEqual(month.dateRangeLabel, "Nov 9 – Dec 8")
+        XCTAssertEqual(
+            month.bars.filter(\.showsAxisLabel).map(\.axisLabel),
+            ["Nov 9", "Nov 16", "Nov 23", "Nov 30", "Dec 8"]
+        )
+        XCTAssertEqual(month.bars.first(where: \.isPeak)?.tooltipLabel, "Dec 8")
+        XCTAssertEqual(month.bars.first(where: \.isPeak)?.valueLabel, "25m")
     }
 
     func testExcludesSleepPausesAndCreditsCompletionToTheDayOfLastAwakeSegment() throws {

@@ -162,9 +162,11 @@ struct FocusSessionView: View {
                     HStack {
                         Text("\(Int((progress * 100).rounded()))% done")
                         Spacer()
-                        let focused = FocusStatistics.formatFocusDuration(
-                            TimeInterval(model.sessionFocusedSeconds(at: context.date))
-                        )
+                        let focusedSeconds = model.sessionFocusedSeconds(at: context.date)
+                        let focused =
+                            focusedSeconds == 0
+                            ? "0s"
+                            : FocusStatistics.formatFocusDuration(TimeInterval(focusedSeconds))
                         Text("\(focused) focused")
                     }
                     .font(StillnessFont.caption)
