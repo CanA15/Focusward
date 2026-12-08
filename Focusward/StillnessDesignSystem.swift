@@ -36,16 +36,17 @@ enum StillnessColor {
         dark: UInt32,
         darkAlpha: CGFloat = 1
     ) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let hex = isDark ? dark : light
-            return NSColor(
-                srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
-                green: CGFloat((hex >> 8) & 0xFF) / 255,
-                blue: CGFloat(hex & 0xFF) / 255,
-                alpha: isDark ? darkAlpha : lightAlpha
-            )
-        })
+        Color(
+            nsColor: NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                let hex = isDark ? dark : light
+                return NSColor(
+                    srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                    green: CGFloat((hex >> 8) & 0xFF) / 255,
+                    blue: CGFloat(hex & 0xFF) / 255,
+                    alpha: isDark ? darkAlpha : lightAlpha
+                )
+            })
     }
 }
 
@@ -473,7 +474,8 @@ struct StillnessStepper: View {
             stepButton(symbol: "plus", label: increaseLabel, isEnabled: canIncrease, action: onIncrease)
         }
         .padding(2)
-        .background(StillnessColor.fill, in: RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous))
+        .background(
+            StillnessColor.fill, in: RoundedRectangle(cornerRadius: StillnessRadius.control, style: .continuous))
     }
 
     private func stepButton(symbol: String, label: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
@@ -683,7 +685,8 @@ struct HoldProgressTracker: Equatable, Sendable {
         self.pressStart = nil
         if hasCompleted { return .ignored }
         let elapsed = max(0, date.timeIntervalSince(pressStart))
-        return elapsed >= 0.5 && elapsed < duration ? .aborted : .ignored
+        let minimumAbortSeconds = max(1.5, duration * 0.15)
+        return elapsed >= minimumAbortSeconds && elapsed < duration ? .aborted : .ignored
     }
 }
 

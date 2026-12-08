@@ -1,4 +1,5 @@
 import XCTest
+
 @testable import Focusward
 
 final class FocusDurationTests: XCTestCase {
@@ -60,12 +61,21 @@ final class FocusDurationTests: XCTestCase {
         // Releasing mouse after completion never counts as an abort.
         XCTAssertEqual(tracker.release(at: start.addingTimeInterval(15.2)), .ignored)
 
-        // Short accidental tap (< 0.5s) is ignored.
+        // Short accidental taps and brief slips (< 15% of hold, minimum 1.5s) are ignored.
         tracker.begin(at: start)
         XCTAssertEqual(tracker.release(at: start.addingTimeInterval(0.2)), .ignored)
+        tracker.begin(at: start)
+        XCTAssertEqual(tracker.release(at: start.addingTimeInterval(2.0)), .ignored)
 
-        // Releasing mid-hold records an abort (Friction Save).
+        // Releasing mid-hold records an abort (Stayed blocked).
         tracker.begin(at: start)
         XCTAssertEqual(tracker.release(at: start.addingTimeInterval(3.0)), .aborted)
+
+        // Short 5s break hold still uses the 1.5s floor.
+        var breakTracker = HoldProgressTracker(duration: 5)
+        breakTracker.begin(at: start)
+        XCTAssertEqual(breakTracker.release(at: start.addingTimeInterval(1.0)), .ignored)
+        breakTracker.begin(at: start)
+        XCTAssertEqual(breakTracker.release(at: start.addingTimeInterval(1.6)), .aborted)
     }
 }
