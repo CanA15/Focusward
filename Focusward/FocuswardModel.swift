@@ -154,6 +154,15 @@ final class FocuswardModel {
         return max(0, Int(seconds))
     }
 
+    func overlappingSessionSite(for rawValue: String) -> SessionSite? {
+        guard let normalized = DomainMatcher.normalizeRule(rawValue),
+              !sessionSites.contains(where: { $0.domain == normalized })
+        else {
+            return nil
+        }
+        return sessionSites.first { DomainMatcher.rulesOverlap($0.domain, normalized) }
+    }
+
     @discardableResult
     func addSessionSite(_ rawValue: String) -> Bool {
         guard let normalized = DomainMatcher.normalizeRule(rawValue) else { return false }
@@ -164,6 +173,9 @@ final class FocuswardModel {
                 store.sessionSites = sessionSites
             }
         } else {
+            guard !sessionSites.contains(where: { DomainMatcher.rulesOverlap($0.domain, normalized) }) else {
+                return false
+            }
             sessionSites.append(SessionSite(domain: normalized, isBlocked: true))
             sessionSites.sort { $0.domain < $1.domain }
             store.sessionSites = sessionSites
@@ -440,8 +452,11 @@ final class FocuswardModel {
         for hostname: String,
         at date: Date
     ) throws -> (domain: String, destination: URL, isSession: Bool)? {
-        if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
-            let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
+        if let sessionEnd, sessionEnd > date,
+           let matchedRule = domains
+               .filter({ DomainMatcher.isBlocked(hostname: hostname, by: [$0]) })
+               .min(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 })
+        {
             let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
             return (matchedRule, destination, true)
         }

@@ -585,6 +585,35 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(expiredModel.lastCompletedSessionMinutes, 15)
     }
 
+    func testRejectsOverlappingSessionRulesAndAttributesLegacyOverlapsToBroadestRule() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { start })
+
+        XCTAssertTrue(model.addSessionSite("youtube.com"))
+        XCTAssertEqual(model.overlappingSessionSite(for: "m.youtube.com")?.domain, "youtube.com")
+        XCTAssertFalse(model.addSessionSite("m.youtube.com"))
+        XCTAssertNil(model.overlappingSessionSite(for: "youtube.com"))
+
+        // Legacy stores with both m.youtube.com and a disabled youtube.com still re-enable exact match youtube.com
+        // and attribute blocked visits to the broadest matching rule (youtube.com).
+        let legacyStore = try makeStore()
+        legacyStore.sessionSites = [
+            SessionSite(domain: "m.youtube.com", isBlocked: true),
+            SessionSite(domain: "youtube.com", isBlocked: false),
+        ]
+        let browsers = FakeBrowsers(urls: ["https://m.youtube.com/watch?v=1"])
+        let legacyModel = makeModel(browsers: browsers, store: legacyStore, now: { start })
+        XCTAssertNil(legacyModel.overlappingSessionSite(for: "youtube.com"))
+        XCTAssertTrue(legacyModel.addSessionSite("youtube.com"))
+
+        legacyModel.startSession()
+        await legacyModel.monitorBrowsers(at: start)
+
+        let summary = legacyModel.statisticsSummary(for: .today, at: start)
+        XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["youtube.com"])
+        XCTAssertEqual(summary.totalBlockedAttempts, 1)
+    }
+
     private func makeModel(
         browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }

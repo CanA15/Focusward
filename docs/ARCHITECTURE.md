@@ -34,7 +34,7 @@ A break uses clock time. Time counts while browsers are in the background, while
 
 Focusward resets all break time and ends all breaks at local midnight. Deactivation ends a break in progress and stops enforcement. Deactivation does not clear used break time. Configuration controls (adding/removing websites, `- / +` allowance steppers, and per-site toggles) are available only while Daily Limits are inactive.
 
-Each rule also applies to its subdomains, so Daily Limits do not accept two rules that cover the same hostnames. For example, `m.youtube.com` cannot be added when `youtube.com` is in the list.
+Each rule also applies to its subdomains, so neither Block Sessions nor Daily Limits accept two rules that cover the same hostnames. For example, `m.youtube.com` cannot be added when `youtube.com` is in the list.
 
 When both features apply to the same website, a timed session has priority. The user cannot start a break on a website when a session rule overlaps the Daily Limits rule. A session start ends a break on a website when a session rule overlaps that website's rule, and Focusward charges only the time used.
 

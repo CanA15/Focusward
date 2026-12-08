@@ -5,6 +5,7 @@ struct FocusSessionView: View {
     @Environment(FocuswardModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var newSiteText = ""
+    @State private var overlapNotice: String?
     @State private var isShowingCustomDuration = false
     @State private var completedMinutes: Int?
     @State private var completionToken = 0
@@ -30,8 +31,11 @@ struct FocusSessionView: View {
             websitesSection
 
             if !model.isSessionActive {
-                StillnessCaption(text: "Subdomains are blocked too. Nothing leaves this Mac.")
-                    .transition(.opacity)
+                StillnessCaption(
+                    text: overlapNotice ?? "Subdomains are blocked too. Nothing leaves this Mac.",
+                    isWarning: overlapNotice != nil
+                )
+                .transition(.opacity)
             }
         }
         // Idle and active share one layout: the clock stays put and only the controls around it swap.
@@ -42,6 +46,9 @@ struct FocusSessionView: View {
                     model.setCustomDuration(hours: hours, minutes: minutes)
                 }
             }
+        }
+        .onChange(of: newSiteText) { _, _ in
+            if overlapNotice != nil { overlapNotice = nil }
         }
         .onChange(of: model.sessionEnd) { oldEnd, newEnd in
             showCompletionIfFinished(oldEnd: oldEnd, newEnd: newEnd)
@@ -276,11 +283,20 @@ struct FocusSessionView: View {
     }
 
     private func addSite() {
+        if let existing = model.overlappingSessionSite(for: newSiteText),
+           let normalized = DomainMatcher.normalizeRule(newSiteText)
+        {
+            overlapNotice = "\(normalized) overlaps the rule for \(existing.domain)."
+            return
+        }
         var added = false
         withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.22)) {
             added = model.addSessionSite(newSiteText)
         }
-        if added { newSiteText = "" }
+        if added {
+            newSiteText = ""
+            overlapNotice = nil
+        }
     }
 
     // MARK: - Feedback
