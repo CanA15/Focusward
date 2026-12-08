@@ -579,6 +579,77 @@ final class FocuswardModelTests: XCTestCase {
         XCTAssertEqual(summary.topBlockedWebsites.first?.savedSeconds ?? 0, 5 * 60, accuracy: 0.1)
     }
 
+    func testDeduplicatesBlockedVisitsAcrossRapidPollsStuckTabsAndSlowReplies() async throws {
+        var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
+        let start = currentTime
+        let tab1 = BrowserTabSnapshot(
+            browser: .firefox,
+            target: .firefoxWindow(processID: 42, windowIndex: 1),
+            url: "https://www.youtube.com/watch?v=1"
+        )
+        let tab2 = BrowserTabSnapshot(
+            browser: .chrome,
+            target: .windowTab(windowIndex: 1, tabIndex: 2),
+            url: "https://youtube.com/"
+        )
+        let browsers = FakeBrowsers(tabs: [tab1])
+        let model = try makeModel(browsers: browsers, now: { currentTime })
+        model.addSessionSite("youtube.com")
+        model.startSession()
+
+        // Ten consecutive 500 ms polls on a stuck tab still redirect, but count as one blocked visit.
+        for step in 0 ..< 10 {
+            currentTime = start.addingTimeInterval(Double(step) * 0.5)
+            await model.monitorBrowsers(at: currentTime)
+        }
+        XCTAssertEqual(model.redirectedTabCount, 10)
+        XCTAssertEqual(model.statisticsSummary(for: .today, at: currentTime).totalBlockedAttempts, 1)
+
+        // A slow redirect reply taking 4s refreshes the timestamp so the next 500 ms poll does not double-count.
+        await browsers.setOnRedirect { currentTime = currentTime.addingTimeInterval(4.0) }
+        currentTime = start.addingTimeInterval(5.0)
+        await model.monitorBrowsers(at: currentTime)
+        await browsers.setOnRedirect {}
+        currentTime = currentTime.addingTimeInterval(0.5)
+        await model.monitorBrowsers(at: currentTime)
+        XCTAssertEqual(model.statisticsSummary(for: .today, at: currentTime).totalBlockedAttempts, 1)
+
+        // Opening a second tab while the first is still stuck counts as a new visit.
+        await browsers.setTabs([tab1, tab2])
+        currentTime = currentTime.addingTimeInterval(0.5)
+        await model.monitorBrowsers(at: currentTime)
+        XCTAssertEqual(model.statisticsSummary(for: .today, at: currentTime).totalBlockedAttempts, 2)
+
+        // After the cooldown passes, a later return in the same tab counts as another visit.
+        await browsers.setTabs([tab1])
+        currentTime = currentTime.addingTimeInterval(10.0)
+        await model.monitorBrowsers(at: currentTime)
+        XCTAssertEqual(model.statisticsSummary(for: .today, at: currentTime).totalBlockedAttempts, 3)
+    }
+
+    func testCountsSimultaneousOpenTabsOfSameDomainAsOneVisitPerScan() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        let browsers = FakeBrowsers(tabs: [
+            BrowserTabSnapshot(browser: .safari, target: .windowTab(windowIndex: 1, tabIndex: 1), url: "https://www.youtube.com/1"),
+            BrowserTabSnapshot(browser: .chrome, target: .windowTab(windowIndex: 1, tabIndex: 1), url: "https://m.youtube.com/2"),
+            BrowserTabSnapshot(browser: .arc, target: .windowSpaceTab(windowIndex: 1, spaceIndex: 1, tabIndex: 1), url: "https://youtube.com/3"),
+            BrowserTabSnapshot(browser: .chrome, target: .windowTab(windowIndex: 1, tabIndex: 2), url: "https://reddit.com/"),
+        ])
+        let model = try makeModel(browsers: browsers, now: { start })
+        model.addSessionSite("youtube.com")
+        model.addSessionSite("reddit.com")
+        model.startSession()
+
+        await model.monitorBrowsers(at: start)
+        await model.monitorBrowsers(at: start.addingTimeInterval(0.5))
+
+        let summary = model.statisticsSummary(for: .today, at: start.addingTimeInterval(1))
+        XCTAssertEqual(model.redirectedTabCount, 8)
+        XCTAssertEqual(summary.totalBlockedAttempts, 2)
+        XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["reddit.com", "youtube.com"])
+        XCTAssertEqual(summary.topBlockedWebsites.map(\.attempts), [1, 1])
+    }
+
     private func makeModel(
         browsers: FakeBrowsers,
         now: @escaping () -> Date = { Date() }
@@ -611,7 +682,7 @@ private actor FakeBrowsers: BrowserTabAutomation {
         let destination: URL
     }
 
-    private let openTabs: [BrowserTabSnapshot]
+    private var openTabs: [BrowserTabSnapshot]
     private let scanErrors: [String]
     private let failingRedirectBrowsers: Set<SupportedBrowser>
     private(set) var redirects: [Redirect] = []
@@ -641,6 +712,10 @@ private actor FakeBrowsers: BrowserTabAutomation {
 
     func setOnRedirect(_ action: @escaping @MainActor @Sendable () -> Void) {
         onRedirect = action
+    }
+
+    func setTabs(_ tabs: [BrowserTabSnapshot]) {
+        openTabs = tabs
     }
 
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool {

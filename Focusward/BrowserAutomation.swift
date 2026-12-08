@@ -23,7 +23,7 @@ enum SupportedBrowser: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-enum BrowserTabTarget: Equatable, Sendable {
+enum BrowserTabTarget: Hashable, Sendable {
     case windowTab(windowIndex: Int, tabIndex: Int)
     case windowSpaceTab(windowIndex: Int, spaceIndex: Int, tabIndex: Int)
     case windowActiveTab(windowIndex: Int)

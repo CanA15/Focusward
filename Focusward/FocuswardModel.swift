@@ -40,12 +40,25 @@ final class FocuswardModel {
     private(set) var statistics: FocusStatistics
     private(set) var statisticsClockFormat: StatisticsClockFormat
 
+    private struct RedirectTabKey: Hashable {
+        let browser: SupportedBrowser
+        let target: BrowserTabTarget
+    }
+
+    private struct RecentRedirect {
+        let domain: String
+        let lastSeenAt: Date
+    }
+
+    private static let redirectDeduplicationWindow: TimeInterval = 3
+
     private let store: SessionStore
     private let browserAutomation: any BrowserTabAutomation
     private let monitorsBrowsersAutomatically: Bool
     private let now: () -> Date
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
     @ObservationIgnored private var sessionExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var recentRedirects: [RedirectTabKey: RecentRedirect] = [:]
 
     // Tests turn off the automatic monitor and pass controlled dates.
     init(
@@ -331,10 +344,13 @@ final class FocuswardModel {
         let settledBlockedSpans = statistics.settleBlockedSpans(at: date)
 
         // The session or Daily Limits can end while browsers answer. Each step reads the current state.
+        let wallStart = now()
         let scan = await browserAutomation.scan()
         var errors = scan.errors
         var sessionRedirects = 0
         var dailyRedirects = 0
+        var recordedDomainsThisScan: Set<String> = []
+        let observedDate = { date.addingTimeInterval(max(0, self.now().timeIntervalSince(wallStart))) }
 
         for snapshot in scan.tabs {
             guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
@@ -345,7 +361,13 @@ final class FocuswardModel {
                     let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         sessionRedirects += 1
-                        statistics.recordBlockedAttempt(domain: matchedRule, at: date)
+                        recordBlockedAttemptIfNew(
+                            for: snapshot,
+                            domain: matchedRule,
+                            scanDate: date,
+                            finishedAt: observedDate(),
+                            recordedDomainsThisScan: &recordedDomainsThisScan
+                        )
                         if self.sessionEnd == sessionEnd, sessionEnd > date {
                             statistics.beginBlockedSpan(domain: matchedRule, source: .session, at: date, until: sessionEnd)
                         }
@@ -364,7 +386,13 @@ final class FocuswardModel {
                     )
                     if try await browserAutomation.redirect(snapshot, to: destination) {
                         dailyRedirects += 1
-                        statistics.recordBlockedAttempt(domain: site.domain, at: date)
+                        recordBlockedAttemptIfNew(
+                            for: snapshot,
+                            domain: site.domain,
+                            scanDate: date,
+                            finishedAt: observedDate(),
+                            recordedDomainsThisScan: &recordedDomainsThisScan
+                        )
                         if dailyLimits.blockingSite(for: hostname)?.domain == site.domain {
                             statistics.beginBlockedSpan(domain: site.domain, source: .dailyLimit, at: date, until: reset)
                         }
@@ -375,7 +403,13 @@ final class FocuswardModel {
             }
         }
 
-        if settledBlockedSpans || sessionRedirects > 0 || dailyRedirects > 0 {
+        if sessionEnd == nil && !dailyLimits.isActive {
+            recentRedirects.removeAll()
+        } else {
+            pruneRecentRedirects(asOf: observedDate())
+        }
+
+        if settledBlockedSpans || !recordedDomainsThisScan.isEmpty || sessionRedirects > 0 || dailyRedirects > 0 {
             persistStatistics()
         }
 
@@ -444,6 +478,7 @@ final class FocuswardModel {
         guard sessionEnd != nil || dailyLimits.isActive else {
             monitorTask?.cancel()
             monitorTask = nil
+            recentRedirects.removeAll()
             return
         }
         guard monitorsBrowsersAutomatically, monitorTask == nil else { return }
@@ -561,6 +596,36 @@ final class FocuswardModel {
             try store.saveDailyLimits(dailyLimits)
         } catch {
             dailyLimitsMessage = "Focusward could not save the Daily Limits. \(error.localizedDescription)"
+        }
+    }
+
+    private func recordBlockedAttemptIfNew(
+        for snapshot: BrowserTabSnapshot,
+        domain: String,
+        scanDate: Date,
+        finishedAt: Date,
+        recordedDomainsThisScan: inout Set<String>
+    ) {
+        let key = RedirectTabKey(browser: snapshot.browser, target: snapshot.target)
+        let previous = recentRedirects[key]
+        recentRedirects[key] = RecentRedirect(domain: domain, lastSeenAt: finishedAt)
+
+        if let previous, previous.domain == domain {
+            let gap = scanDate.timeIntervalSince(previous.lastSeenAt)
+            if gap >= 0 && gap <= Self.redirectDeduplicationWindow {
+                return
+            }
+        }
+        if recordedDomainsThisScan.insert(domain).inserted {
+            statistics.recordBlockedAttempt(domain: domain, at: finishedAt)
+        }
+    }
+
+    private func pruneRecentRedirects(asOf date: Date) {
+        guard !recentRedirects.isEmpty else { return }
+        recentRedirects = recentRedirects.filter { _, entry in
+            let age = date.timeIntervalSince(entry.lastSeenAt)
+            return age >= 0 && age <= Self.redirectDeduplicationWindow
         }
     }
 
