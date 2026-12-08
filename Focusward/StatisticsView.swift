@@ -15,7 +15,7 @@ struct StatisticsView: View {
                 ) { timeframe = $0 }
             }
 
-            TimelineView(.periodic(from: timelineOrigin, by: model.isProtectionActive ? 1 : 60)) { context in
+            TimelineView(.periodic(from: timelineOrigin, by: model.isSessionActive ? 1 : 60)) { context in
                 let _ = context.date
                 let summary = model.statisticsSummary(for: timeframe)
 
@@ -152,10 +152,14 @@ struct StatisticsView: View {
     }
 
     private func mostBlockedSection(summary: StatisticsSummary) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let headerDetail = summary.distinctBlockedWebsites > summary.topBlockedWebsites.count
+            ? "Top \(summary.topBlockedWebsites.count) of \(summary.distinctBlockedWebsites) · \(countText(summary.totalBlockedAttempts, singular: "visit"))"
+            : countText(summary.totalBlockedAttempts, singular: "visit")
+
+        return VStack(alignment: .leading, spacing: 0) {
             StillnessSectionLabel(
                 title: "Most blocked",
-                detail: countText(summary.totalBlockedAttempts, singular: "visit")
+                detail: headerDetail
             )
 
             StillnessGroup {
@@ -172,15 +176,15 @@ struct StatisticsView: View {
                                 StillnessDomainLabel(domain: item.domain, selectable: false)
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                                StillnessProgressBar(progress: item.relativeShare)
+                                StillnessProgressBar(progress: item.shareOfTotal)
                                     .frame(width: 150)
 
-                                Text("\(countText(item.attempts, singular: "visit")) · \(FocusStatistics.formatSavedDuration(item.savedSeconds)) saved")
+                                Text("\(countText(item.attempts, singular: "visit")) · \(item.percentLabel)")
                                     .font(StillnessFont.caption)
                                     .foregroundStyle(StillnessColor.ink2)
                                     .lineLimit(1)
                                     .fixedSize()
-                                    .frame(minWidth: 150, alignment: .trailing)
+                                    .frame(minWidth: 110, alignment: .trailing)
                             }
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)

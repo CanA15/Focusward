@@ -152,8 +152,8 @@ final class FocuswardModel {
 
     func setSessionSiteBlocked(_ domain: String, isBlocked: Bool) {
         guard !isSessionActive,
-              let index = sessionSites.firstIndex(where: { $0.domain == domain }),
-              sessionSites[index].isBlocked != isBlocked
+            let index = sessionSites.firstIndex(where: { $0.domain == domain }),
+            sessionSites[index].isBlocked != isBlocked
         else {
             return
         }
@@ -204,7 +204,8 @@ final class FocuswardModel {
     func addDailySite(_ rawValue: String, allowanceMinutes: Int = 30) -> Bool {
         guard !dailyLimits.isActive, let normalized = DomainMatcher.normalizeRule(rawValue) else { return false }
         if let existing = dailyLimits.overlappingSite(for: normalized) {
-            dailyLimitsMessage = existing.domain == normalized
+            dailyLimitsMessage =
+                existing.domain == normalized
                 ? "A daily limit already exists for \(normalized)"
                 : "\(normalized) overlaps the rule for \(existing.domain)"
             return false
@@ -222,7 +223,7 @@ final class FocuswardModel {
     func stepDailyAllowance(for domain: String, deltaMinutes: Int) {
         refreshDailyLimits()
         guard let site = dailyLimits.site(for: domain),
-              dailyLimits.updateAllowance(for: domain, minutes: site.allowanceMinutes + deltaMinutes)
+            dailyLimits.updateAllowance(for: domain, minutes: site.allowanceMinutes + deltaMinutes)
         else {
             return
         }
@@ -252,18 +253,15 @@ final class FocuswardModel {
         dailyRedirectedTabCount = 0
         dailyLimitsMessage = active ? "Starting browser monitoring…" : "Inactive"
         persistDailyLimits()
-        if !active, statistics.endBlockedSpans(source: .dailyLimit, at: date) {
-            persistStatistics()
-        }
         updateMonitor()
     }
 
     func canStartDailyBreak(for domain: String) -> Bool {
         guard dailyLimits.isActive,
-              let site = dailyLimits.site(for: domain),
-              site.isEnabled,
-              site.activeBreak == nil,
-              site.remainingMinutes > 0
+            let site = dailyLimits.site(for: domain),
+            site.isEnabled,
+            site.activeBreak == nil,
+            site.remainingMinutes > 0
         else {
             return false
         }
@@ -283,9 +281,6 @@ final class FocuswardModel {
             throw DailyBreakError.unavailable(domain: domain)
         }
         persistDailyLimits()
-        if statistics.endBlockedSpans(source: .dailyLimit, domain: domain, at: date) {
-            persistStatistics()
-        }
     }
 
     func endDailyBreak(for domain: String) {
@@ -341,7 +336,6 @@ final class FocuswardModel {
         completeSessionIfExpired(at: date)
         guard sessionEnd != nil || dailyLimits.isActive else { return }
         refreshDailyLimits(at: date)
-        let settledBlockedSpans = statistics.settleBlockedSpans(at: date)
 
         // The session or Daily Limits can end while browsers answer. Each step reads the current state.
         let wallStart = now()
@@ -350,66 +344,32 @@ final class FocuswardModel {
         var sessionRedirects = 0
         var dailyRedirects = 0
         var recordedDomainsThisScan: Set<String> = []
-        let observedDate = { date.addingTimeInterval(max(0, self.now().timeIntervalSince(wallStart))) }
 
         for snapshot in scan.tabs {
             guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
-
-            if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
-                let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
-                do {
-                    let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
-                    if try await browserAutomation.redirect(snapshot, to: destination) {
-                        sessionRedirects += 1
-                        recordBlockedAttemptIfNew(
-                            for: snapshot,
-                            domain: matchedRule,
-                            scanDate: date,
-                            finishedAt: observedDate(),
-                            recordedDomainsThisScan: &recordedDomainsThisScan
-                        )
-                        if self.sessionEnd == sessionEnd, sessionEnd > date {
-                            statistics.beginBlockedSpan(domain: matchedRule, source: .session, at: date, until: sessionEnd)
-                        }
-                    }
-                } catch {
-                    errors.append(error.localizedDescription)
-                }
-            } else if let site = dailyLimits.blockingSite(for: hostname), let reset = dailyLimits.nextReset() {
-                do {
-                    let destination = try shieldURL(
-                        blockEnd: reset,
-                        hostname: hostname,
-                        mode: "daily",
-                        breakMinutesLeft: site.remainingMinutes,
-                        isBreakBlockedBySession: isBlockedBySession(site.domain, at: date)
-                    )
-                    if try await browserAutomation.redirect(snapshot, to: destination) {
-                        dailyRedirects += 1
-                        recordBlockedAttemptIfNew(
-                            for: snapshot,
-                            domain: site.domain,
-                            scanDate: date,
-                            finishedAt: observedDate(),
-                            recordedDomainsThisScan: &recordedDomainsThisScan
-                        )
-                        if dailyLimits.blockingSite(for: hostname)?.domain == site.domain {
-                            statistics.beginBlockedSpan(domain: site.domain, source: .dailyLimit, at: date, until: reset)
-                        }
-                    }
-                } catch {
-                    errors.append(error.localizedDescription)
-                }
+            do {
+                guard let match = try redirectMatch(for: hostname, at: date) else { continue }
+                guard try await browserAutomation.redirect(snapshot, to: match.destination) else { continue }
+                if match.isSession { sessionRedirects += 1 } else { dailyRedirects += 1 }
+                recordBlockedAttemptIfNew(
+                    for: snapshot,
+                    domain: match.domain,
+                    scanDate: date,
+                    finishedAt: observedDate(from: date, wallStart: wallStart),
+                    recordedDomainsThisScan: &recordedDomainsThisScan
+                )
+            } catch {
+                errors.append(error.localizedDescription)
             }
         }
 
         if sessionEnd == nil && !dailyLimits.isActive {
             recentRedirects.removeAll()
         } else {
-            pruneRecentRedirects(asOf: observedDate())
+            pruneRecentRedirects(asOf: observedDate(from: date, wallStart: wallStart))
         }
 
-        if settledBlockedSpans || !recordedDomainsThisScan.isEmpty || sessionRedirects > 0 || dailyRedirects > 0 {
+        if !recordedDomainsThisScan.isEmpty {
             persistStatistics()
         }
 
@@ -423,50 +383,48 @@ final class FocuswardModel {
         }
     }
 
-    private func reconcileRestoredState(at currentDate: Date) {
-        var statisticsChanged = false
+    private func observedDate(from date: Date, wallStart: Date) -> Date {
+        date.addingTimeInterval(max(0, now().timeIntervalSince(wallStart)))
+    }
 
+    private func redirectMatch(
+        for hostname: String,
+        at date: Date
+    ) throws -> (domain: String, destination: URL, isSession: Bool)? {
+        if let sessionEnd, sessionEnd > date, DomainMatcher.isBlocked(hostname: hostname, by: domains) {
+            let matchedRule = domains.first { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) } ?? hostname
+            let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
+            return (matchedRule, destination, true)
+        }
+        if let site = dailyLimits.blockingSite(for: hostname), let reset = dailyLimits.nextReset() {
+            let destination = try shieldURL(
+                blockEnd: reset,
+                hostname: hostname,
+                mode: "daily",
+                breakMinutesLeft: site.remainingMinutes,
+                isBreakBlockedBySession: isBlockedBySession(site.domain, at: date)
+            )
+            return (site.domain, destination, false)
+        }
+        return nil
+    }
+
+    private func reconcileRestoredState(at currentDate: Date) {
         if let storedEnd = store.sessionEnd, storedEnd > currentDate {
             sessionStart = store.sessionStart
             sessionEnd = storedEnd
         } else {
             if let storedStart = store.sessionStart, let storedEnd = store.sessionEnd, storedEnd > storedStart {
-                statistics.recordFocusSession(from: storedStart, to: storedEnd, completed: true, pruningRelativeTo: currentDate)
-                statisticsChanged = true
+                statistics.recordFocusSession(
+                    from: storedStart,
+                    to: storedEnd,
+                    completed: true,
+                    pruningRelativeTo: currentDate
+                )
+                persistStatistics()
             }
             store.clearSession()
         }
-
-        // A block can end while Focusward is not running. Its saved time ends when the block ended.
-        if statistics.settleBlockedSpans(at: currentDate) { statisticsChanged = true }
-        if sessionEnd == nil, statistics.endBlockedSpans(source: .session, at: currentDate) {
-            statisticsChanged = true
-        }
-        if !dailyLimits.isActive {
-            if statistics.endBlockedSpans(source: .dailyLimit, at: currentDate) { statisticsChanged = true }
-        } else {
-            let openDailyDomains = statistics.openBlockedSpans.filter { $0.value.source == .dailyLimit }.map(\.key)
-            for domain in openDailyDomains {
-                guard let site = dailyLimits.site(for: domain), site.isEnabled else {
-                    if statistics.endBlockedSpans(source: .dailyLimit, domain: domain, at: currentDate) {
-                        statisticsChanged = true
-                    }
-                    continue
-                }
-                if let activeBreak = site.activeBreak,
-                   statistics.endBlockedSpans(
-                       source: .dailyLimit,
-                       domain: domain,
-                       at: min(activeBreak.start, currentDate),
-                       pruningRelativeTo: currentDate
-                   )
-                {
-                    statisticsChanged = true
-                }
-            }
-        }
-
-        if statisticsChanged { persistStatistics() }
     }
 
     private func isSessionActive(at date: Date) -> Bool {
@@ -526,7 +484,8 @@ final class FocuswardModel {
         }
 
         let rawEndSeconds = blockEnd.timeIntervalSince1970
-        let endSeconds = rawEndSeconds.isFinite && rawEndSeconds > 0
+        let endSeconds =
+            rawEndSeconds.isFinite && rawEndSeconds > 0
             ? (rawEndSeconds < Double(Int.max) ? Int(rawEndSeconds) : Int.max)
             : 0
 
@@ -558,7 +517,6 @@ final class FocuswardModel {
         at date: Date,
         pruningRelativeTo referenceDate: Date? = nil
     ) {
-        var didUpdateStatistics = false
         let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
         let pruneReference = referenceDate ?? effectiveEnd
         if let start = sessionStart, effectiveEnd > start {
@@ -568,12 +526,8 @@ final class FocuswardModel {
                 completed: completed,
                 pruningRelativeTo: pruneReference
             )
-            didUpdateStatistics = true
+            persistStatistics()
         }
-        if statistics.endBlockedSpans(source: .session, at: effectiveEnd, pruningRelativeTo: pruneReference) {
-            didUpdateStatistics = true
-        }
-        if didUpdateStatistics { persistStatistics() }
         sessionStart = nil
         sessionEnd = nil
         store.clearSession()

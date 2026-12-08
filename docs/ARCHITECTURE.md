@@ -46,9 +46,11 @@ The SwiftUI views use the shared tokens and components in `StillnessDesignSystem
 
 ## Local Statistics
 
-Focusward aggregates focus hours, completed sessions, aborted hold-to-unlock saves, and blocked attempt counts per normalized hostname in local `UserDefaults` (`FocusStatistics`), retaining at most 90 days of history. Complete URLs, paths, query parameters, and page titles are never persisted.
+Focusward aggregates focus hours, completed sessions, aborted hold-to-unlock saves, and blocked attempt counts per normalized hostname in local `UserDefaults` (`focusStatistics`), retaining at most 90 days of history. Complete URLs, paths, query parameters, and page titles are never persisted.
 
-Saved time per website is real clock time: it starts at the first blocked attempt and stops when the block that stopped the attempt lifts. A Block Session block lifts when the session ends or is unlocked. A Daily Limits block lifts when a break starts for that website, when Daily Limits are turned off, or at the midnight reset. More attempts during the same block add no time, and time that crosses midnight counts toward each day.
+"Most blocked" shows each website's blocked visits and its share of all blocked visits in the timeframe, so the shares add up to 100% across every website, including ones beyond the top eight. Focusward does not estimate time saved: a blocked tab says nothing about how long the visit would have lasted.
+
+A blocked visit counts once per browser tab. A tab that keeps reporting the same blocked website within 3 seconds (for example, while it is still loading the blocked page) is the same visit, and several tabs on one website in a single check count as one visit.
 
 ## Intentional limits
 
