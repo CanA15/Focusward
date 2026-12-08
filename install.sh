@@ -77,12 +77,12 @@ readonly developer_dir
 readonly xcodebuild="$developer_dir/usr/bin/xcodebuild"
 
 if [[ -z "$developer_dir" || ! -x "$xcodebuild" ]]; then
-  print -u2 "Focusward requires Xcode to build from source. Install Xcode, then try again."
+  print -u2 "Xcode is required to build Focusward. Install Xcode and try again."
   exit 1
 fi
 
 if /usr/bin/pgrep -x "$app_name" >/dev/null 2>&1; then
-  print -u2 "Quit Focusward before installing or updating it."
+  print -u2 "Quit Focusward before installing or updating."
   exit 1
 fi
 
@@ -92,7 +92,7 @@ readonly derived_data="$temporary_work_dir/DerivedData"
 temporary_built_app="$derived_data/Build/Products/Release/$app_name.app"
 readonly temporary_built_app
 
-print "Building a universal Focusward Release…"
+print "Building Focusward…"
 "$xcodebuild" \
   -project "$repo_root/Focusward.xcodeproj" \
   -scheme Focusward \
@@ -110,7 +110,7 @@ print "Building a universal Focusward Release…"
 if [[ -w "$install_root" ]]; then
   install_app "$temporary_built_app"
 else
-  print "Administrator authorization is required to install in /Applications."
+  print "Administrator permission is required to install in /Applications."
   /usr/bin/osascript - "$repo_root/install.sh" "$temporary_built_app" <<'APPLESCRIPT'
 on run arguments
     set helperPath to item 1 of arguments

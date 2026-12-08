@@ -1,8 +1,8 @@
 # Focusward Design
 
-Focusward should feel like a calm, first-party Mac utility. The time you choose is the main object on screen; everything else is quiet chrome around it. Follow these rules for every new screen, sheet, or add-on.
+Focusward should feel like a calm, first-party Mac utility. The timer is the main object on screen; everything else stays quiet around it. Follow these rules for every screen, sheet, and component.
 
-The tokens and components live in `Focusward/StillnessDesignSystem.swift`. That file is the source of truth for values; this document is the source of truth for how to use them. Build from the existing components before adding new ones.
+Tokens and components live in `Focusward/StillnessDesignSystem.swift` — the source of truth for values, while this guide defines how to use them. Reuse existing components before adding new ones.
 
 ## Colour
 
@@ -25,18 +25,18 @@ The tokens and components live in `Focusward/StillnessDesignSystem.swift`. That 
 - **Adding** happens inline with `StillnessAddSiteRow` as the last row of the list, not in a separate search field.
 - **Controls** are native where possible: `stillnessSwitch()` for toggles, `StillnessSegmentedControl` for choices, `StillnessStepper` for allowances, and native buttons in sheets with the primary one prominent and blue.
 - **Buttons** in pages use `StillnessButton`: `.primary` for the one main action on a screen, `.soft` for secondary row actions, and `.neutral` for everything else.
-- **Destructive or protective actions** that remove blocking always use `StillnessHoldButton`, and the hold rule is written once, on the button ("Hold 15 s to end early").
+- **Destructive or protective actions** that remove blocking always use `StillnessHoldButton`, and the hold rule is written once, on the button ("Hold 15s to end early").
 - **Remove buttons** may hide until hover, but must also appear on keyboard focus and be available from the row's context menu.
 - **No guessed brand glyphs** for websites. Use the letter tile.
 
 ## Motion
 
-- Use `StillnessMotion`: a strong ease-out (`0.23, 1, 0.32, 1`) for anything entering or responding. 0.12 s for presses, about 0.2 s for state changes, under 0.3 s for anything in the UI.
+- Use `StillnessMotion`: a strong ease-out (`0.23, 1, 0.32, 1`) for anything entering or responding. 0.12s for presses, about 0.2s for state changes, under 0.3s for anything in the UI.
 - Pressable elements scale to 0.97 (`StillnessPressStyle`).
 - Holds fill at a constant linear rate and drain quickly on release.
 - Don't animate keyboard-driven or frequent actions: section switching, per-second countdown ticks, or statistics timeframe changes.
 - Under Reduce Motion, replace movement, scale, and blur with short fades.
-- Every animation needs a purpose: feedback, a state change, or preventing a jarring jump. Decoration alone is not a reason.
+- Animate only with purpose: feedback, state changes, or preventing layout jumps — never for decoration.
 
 ## Accessibility
 

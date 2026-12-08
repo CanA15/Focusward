@@ -125,14 +125,14 @@
           <p class="status"><span class="dot" aria-hidden="true"></span><span id="status">Blocking</span></p>
         </div>
         <h1 id="host">This website</h1>
-        <p class="reason" id="reason">is blocked until your Block Session ends.</p>
+        <p class="reason" id="reason">Blocked for this session.</p>
         <div class="timer-block">
           <p class="timer" id="timer" role="timer">--:--</p>
           <p class="ends" id="ends">&nbsp;</p>
         </div>
-        <p class="message" id="message">Stay with what matters. The website opens again when the session ends.</p>
+        <p class="message" id="message">Unblocks automatically when the timer ends.</p>
         <div class="actions"><a class="cta" href="focusward://open">Open Focusward</a></div>
-        <p class="footnote">Focusward replaced this tab on this Mac. Nothing was downloaded.</p>
+        <p class="footnote">Blocked locally by Focusward. Nothing leaves this Mac.</p>
       </section>
     </main>
   </div>
@@ -169,21 +169,21 @@
         hostEl.textContent = host || "This website";
         document.title = host ? `${host} is blocked` : "Blocked by Focusward";
         status.textContent = "Blocking";
-        reason.textContent = "is blocked until your Block Session ends.";
+        reason.textContent = "Blocked for this session.";
         timer.textContent = "--:--";
         ends.textContent = "\u00A0";
-        message.textContent = "Stay with what matters. The website opens again when the session ends.";
+        message.textContent = "Unblocks automatically when the timer ends.";
 
         const hasValidEnd = Number.isFinite(end);
         const hasBreakTime = mode === "daily" && breakMinutesLeft > 0;
 
         if (mode === "daily") {
           card.classList.add("daily");
-          reason.textContent = "is blocked by Daily Limits.";
+          reason.textContent = "Blocked by Daily Limits.";
           if (hasBreakTime) {
             status.textContent = "Limits on";
             timer.textContent = `${breakMinutesLeft} min`;
-            ends.textContent = "of break time left today";
+            ends.textContent = "Break time left today";
             message.textContent = isBreakBlockedBySession
               ? "You can take a break after the Block Session ends."
               : "Open Focusward to take a break.";
@@ -191,7 +191,7 @@
             card.classList.add("used-up");
             status.textContent = "Used up today";
             ends.textContent = "Back tomorrow";
-            message.textContent = "You used all of today's time for this website.";
+            message.textContent = "Today's allowance is used up. It resets at midnight.";
           }
         } else if (hasValidEnd) {
           const endDate = new Date(end);
@@ -208,10 +208,12 @@
             clearInterval(timerInterval);
             timerInterval = null;
             card.classList.add("finished");
-            status.textContent = mode === "daily" ? "Break time reset" : "Session finished";
+            status.textContent = mode === "daily" ? "Allowance reset" : "Session ended";
+            reason.textContent = mode === "daily" ? "Break time is available again." : "No longer blocked.";
+            ends.textContent = mode === "daily" ? "Available now" : "Session complete";
             message.textContent = mode === "daily"
-              ? "Break time is available again. Open Focusward to take a break."
-              : "The session has finished. You can navigate somewhere else when you are ready.";
+              ? "Open Focusward to take a break."
+              : "This website is open again. Go back or enter an address to continue.";
           }
         }
 

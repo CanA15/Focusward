@@ -1,26 +1,39 @@
-# Security and privacy notes
+# Security and privacy
 
 ## What Focusward can see
 
-While protection is active, each running supported browser supplies Focusward with tab addresses. Safari, Google Chrome, and Arc supply the address of every open tab through Apple Events. Firefox supplies the address of the active tab in each open window through the macOS Accessibility Application Programming Interface (API); Focusward never traverses inside web page content (`AXWebArea`) and restricts field inspection to toolbar address-bar inputs. Focusward extracts the hostname in memory to compare it with the active rules. Focusward does not log or save complete addresses, paths, query parameters, page titles, or page contents. Navigating a blocked tab to the local blocked page can still appear in the browser's own local history with the blocked hostname and session end time.
+While blocking is active, running supported browsers supply Focusward with tab URLs:
+
+- **Safari, Google Chrome, and Arc** supply every open tab URL via Apple Events.
+- **Firefox** supplies the active tab URL of each open window via the macOS Accessibility API. Focusward never traverses inside web page content (`AXWebArea`) and restricts field inspection to toolbar address-bar inputs.
+
+Focusward extracts only the hostname in memory to match active rules. It never logs or saves full URLs, paths, query parameters, page titles, or page contents. Navigating a blocked tab to the local blocked page may still appear in the browser's own history with the blocked hostname and end time.
 
 ## What Focusward stores
 
-Focusward stores timed-session settings (normalized domain rules with blocked/allowed state, preferred duration, configurable unlock friction delay of 15s, 30s, or 60s, active session bounds, and system sleep intervals during the active session cleared when the session ends), the Daily Limits state, and aggregate local Statistics (plus the local `AM/PM` / `24h` Today chart clock display preference) in the app's local `UserDefaults` container. The Daily Limits state contains normalized domains, per-site enabled state, the daily break time (allowing down to 0 minutes), the used break time, the current day boundary, the start and end times of a break in progress, and the number of breaks on the current day. The Statistics state retains at most 90 days of local aggregates: awake Block Session seconds per day/hour, completed session counts, aborted hold-to-unlock ("friction save") counts, and per-domain blocked visit counts keyed strictly by normalized hostname (never complete URLs, paths, query parameters, or page titles). Statistics saved by earlier versions may contain saved-time totals and open blocked periods; Focusward ignores and drops them on the next save. Decoded preference values, counts, and timestamps are bounded on load. If Focusward cannot read saved Daily Limits, session site rules, or Statistics, it moves the unreadable data to a separate key in the same container and starts cleanly so a later normal save does not replace the user's copy. The bundled blocked page is a local HTML file with a Content Security Policy (`default-src 'none'`) that blocks all remote network loads and allows only inline script/style and local bundled images.
+All data stays in the app's local `UserDefaults` container:
+
+- **Block Session:** Normalized domain rules with blocked/allowed state, preferred duration, early-end hold delay (`15s`, `30s`, or `60s`), active session start and end times, and system sleep intervals during the active session (cleared when the session ends).
+- **Daily Limits:** Normalized domains, per-site enabled state, daily break allowance (down to `0m`), used break time, current day boundary, active break start and end times, and today's break count.
+- **Statistics:** Up to 90 days of local aggregates — awake Block Session seconds per day and hour, completed sessions, cancelled hold-to-unlock counts, and per-domain blocked visit counts keyed strictly by normalized hostname — plus the `AM/PM` / `24h` chart clock preference. Saved-time totals and open blocked spans from earlier versions are ignored and dropped on the next save.
+
+Decoded values, counts, and timestamps are bounded on load. If Focusward can't read saved Daily Limits, session site rules, or Statistics, it moves the unreadable data to a backup key in the same container and starts cleanly so a later save won't overwrite it.
+
+The bundled blocked page is a local HTML file with a Content Security Policy (`default-src 'none'`) that blocks all remote requests and allows only inline script/style and local bundled images.
 
 ## Permissions and process boundary
 
-- Focusward never runs as root and does not install a privileged helper.
-- Installing into `/Applications` can trigger macOS's standard one-time administrator authorization; this grants no ongoing privilege to Focusward.
-- Focusward does not edit `/etc/hosts`, DNS settings, proxies, firewall rules, or protected system files.
-- Release builds are ad-hoc signed locally with Hardened Runtime enabled (`com.apple.security.automation.apple-events` only, without `com.apple.security.get-task-allow`), blocking `DYLD_INSERT_LIBRARIES` injection and debugger attachment on the installed app.
-- macOS asks for Automation permission for each running scriptable browser (Safari, Google Chrome, and Arc) because Focusward reads and replaces tab addresses through Apple Events. Focusward also reads each browser's bundled `.sdef` scripting definition (bounded to regular files inside the browser's `Resources` directory, with XML external entity resolution disabled).
-- macOS asks for Accessibility permission when Firefox is running because Firefox does not expose tabs through Apple Events. Focusward may enable `AXManualAccessibility` and `AXEnhancedUserInterface` on Firefox if its accessibility tree is not yet built, reads the active tab address of each Firefox window, writes the blocked page address into the verified address bar, and submits it via `AXConfirm` or (only after confirming window/address-bar focus and value) a synthetic `Return` keypress targeted to Firefox's process ID.
+- Focusward never runs as root and installs no privileged helper.
+- Installing into `/Applications` may trigger macOS's standard one-time administrator prompt; this grants no ongoing privilege.
+- Focusward doesn't edit `/etc/hosts`, DNS settings, proxies, firewall rules, or protected system files.
+- Release builds are ad-hoc signed locally with Hardened Runtime enabled (`com.apple.security.automation.apple-events` only, without `com.apple.security.get-task-allow`), preventing `DYLD_INSERT_LIBRARIES` injection and debugger attachment.
+- macOS requests Automation permission for each running scriptable browser (Safari, Google Chrome, and Arc) so Focusward can read and replace tab URLs via Apple Events. Focusward also reads each browser's bundled `.sdef` scripting definition, restricted to regular files inside the browser's `Resources` directory with XML external entity resolution disabled.
+- macOS requests Accessibility permission when Firefox is running because Firefox doesn't expose tabs via Apple Events. Focusward may enable `AXManualAccessibility` and `AXEnhancedUserInterface` on Firefox if its accessibility tree isn't built yet, reads the active tab URL of each window, writes the blocked page URL into the verified address bar, and submits via `AXConfirm` or (only after verifying window focus, address-bar focus, and value) a synthetic `Return` keypress targeted to Firefox's process ID.
 - Focusward registers the `focusward://` URL scheme and a `DistributedNotificationCenter` notification for single-instance activation; both ignore payloads and only bring the main window forward.
-- Focusward is not App-Sandboxed while browser Apple Event and Accessibility integrations are used. Focusward runs only with the signed-in user's permissions, and its source contains no general file-scanning or networking implementation.
+- Focusward isn't App-Sandboxed while browser Apple Event and Accessibility integrations are used. It runs solely with the signed-in user's permissions and contains no general file-scanning or networking code.
 
 ## Enforcement limits
 
-Focusward is a deliberate-friction tool, not a tamper-proof security boundary. Focusward checks one running instance per supported browser approximately twice each second. A blocked page can begin to load briefly before the browser navigates away. Navigating away normally stops that tab's audio and video. In Firefox, Focusward inspects only the active tab of each open window because the Accessibility API does not expose background tabs in the same window. Switching to a blocked background tab in Firefox redirects that tab on the next check. Picture-in-Picture, downloads already started, browser updates, and Private or Incognito windows require manual regression testing before a stable release.
+Focusward is a deliberate-friction tool, not a tamper-proof security boundary. It checks one running instance per supported browser roughly twice a second, so a blocked page may briefly start loading before redirecting away (which normally stops tab audio and video). In Firefox, only the active tab per open window is visible via Accessibility; switching to a blocked background tab redirects it on the next check. Picture-in-Picture, in-progress downloads, browser updates, and Private or Incognito windows need manual regression testing before a stable release.
 
-Force Quit, Activity Monitor, Terminal process termination, and reboot remain recovery paths. Deleting the app's local preferences or changing the system clock can also weaken a session. These limits are intentional consequences of staying free, local, unprivileged, and extension-free.
+Force Quit, Activity Monitor, Terminal process termination, and reboot remain emergency exits. Deleting local preferences or changing the system clock can also bypass a session. These are intentional trade-offs of staying free, local, unprivileged, and extension-free.
