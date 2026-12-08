@@ -33,7 +33,7 @@ struct StatisticsView: View {
     private func kpiRow(summary: StatisticsSummary) -> some View {
         HStack(alignment: .top, spacing: 12) {
             MetricGroup(
-                title: "Focus time",
+                title: "Session time",
                 value: FocusStatistics.formatFocusDuration(summary.totalFocusSeconds),
                 detail: focusDetail(for: summary),
                 highlightsDetail: (summary.focusTrendPercent ?? 0) > 0
@@ -63,7 +63,13 @@ struct StatisticsView: View {
             let windowLabel = timeframe == .sevenDays ? "last week" : "last month"
             return "\(trend > 0 ? "+" : "")\(trend)% vs \(windowLabel)"
         }
-        return countText(summary.completedSessions, singular: "session")
+        if summary.completedSessions > 0 {
+            return summary.hasActiveSession
+                ? "\(summary.completedSessions) done · 1 active"
+                : countText(summary.completedSessions, singular: "session")
+        }
+        if summary.hasActiveSession { return "1 in progress" }
+        return summary.totalFocusSeconds > 0 ? "Ended early" : "From Block Sessions"
     }
 
     private func focusChart(summary: StatisticsSummary) -> some View {
@@ -74,7 +80,7 @@ struct StatisticsView: View {
         return StillnessGroup {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 12) {
-                    Text("Focus hours")
+                    Text("Block sessions")
                         .font(StillnessFont.bodySemibold)
                         .foregroundStyle(StillnessColor.ink)
 

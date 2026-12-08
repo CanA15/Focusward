@@ -61,6 +61,7 @@ struct StatisticsSummary: Equatable, Sendable {
     let timeframe: StatisticsTimeframe
     let totalFocusSeconds: TimeInterval
     let completedSessions: Int
+    let hasActiveSession: Bool
     let focusTrendPercent: Int?
     let totalBlockedAttempts: Int
     let distinctBlockedWebsites: Int
@@ -273,9 +274,11 @@ struct FocusStatistics: Codable, Equatable, Sendable {
     ) -> StatisticsSummary {
         // Build a working copy that includes any in-progress session elapsed seconds.
         var working = self
+        var hasActiveSession = false
         if let activeSessionStart {
             let effectiveEnd = activeSessionEnd.map { min(date, $0) } ?? date
             let isCompleted = activeSessionEnd.map { date >= $0 } ?? false
+            hasActiveSession = !isCompleted && date >= activeSessionStart
             if effectiveEnd > activeSessionStart {
                 working.recordFocusSession(
                     from: activeSessionStart,
@@ -333,6 +336,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             timeframe: timeframe,
             totalFocusSeconds: totalFocus,
             completedSessions: completedSessions,
+            hasActiveSession: hasActiveSession,
             focusTrendPercent: focusTrendPercent,
             totalBlockedAttempts: totalBlocks,
             distinctBlockedWebsites: domainCounts.count,
@@ -357,9 +361,7 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         guard seconds.isFinite, seconds > 0 else { return "0m" }
         let capped = min(seconds, TimeInterval(maxRetainedDays) * DailyStatisticsRecord.maxDailyFocusSeconds)
         let totalMinutes = max(0, Int((capped / 60).rounded(.down)))
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
+        return totalMinutes == 0 ? "<1m" : shortDurationText(minutes: totalMinutes)
     }
 
     static func formatPercentShare(_ share: Double) -> String {
@@ -368,11 +370,6 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         let percent = Int((clamped * 100).rounded())
         if percent == 0 { return "<1%" }
         return clamped < 1 ? "\(min(percent, 99))%" : "100%"
-    }
-
-    static func formatBarHours(_ hours: Double) -> String {
-        guard hours.isFinite, hours > 0 else { return "0h" }
-        return hours < 0.1 ? "<0.1h" : String(format: "%.1fh", min(hours, 24))
     }
 
     private mutating func updateRecord(forKey key: String, _ mutate: (inout DailyStatisticsRecord) -> Void) {
@@ -412,20 +409,19 @@ struct FocusStatistics: Codable, Equatable, Sendable {
             let record = dates.last.flatMap { records[dayKey(for: $0, calendar: calendar)] }
             let labels = clockFormat.todayBucketLabels
             let ranges = clockFormat.todayBucketRangeLabels
-            let hours: [Double] = (0 ..< 6).map { bucket in
+            let bucketSeconds: [TimeInterval] = (0 ..< 6).map { bucket in
                 let startHour = bucket * 4
-                let seconds = (startHour ..< (startHour + 4)).reduce(0.0) { $0 + (record?.focusedSecondsByHour[$1] ?? 0) }
-                return seconds / 3_600.0
+                return (startHour ..< (startHour + 4)).reduce(0.0) { $0 + (record?.focusedSecondsByHour[$1] ?? 0) }
             }
-            let maxHours = hours.max() ?? 0
-            let peakIndex = maxHours > 0 ? hours.firstIndex(of: maxHours) : nil
-            return hours.enumerated().map { idx, value in
+            let maxSeconds = bucketSeconds.max() ?? 0
+            let peakIndex = maxSeconds > 0 ? bucketSeconds.firstIndex(of: maxSeconds) : nil
+            return bucketSeconds.enumerated().map { idx, seconds in
                 FocusChartBar(
                     id: "bucket-\(idx)",
                     axisLabel: labels[idx],
                     tooltipLabel: ranges[idx],
-                    valueLabel: formatBarHours(value),
-                    hours: value,
+                    valueLabel: formatFocusDuration(seconds),
+                    hours: seconds / 3_600.0,
                     isPeak: idx == peakIndex,
                     showsAxisLabel: true
                 )
@@ -433,14 +429,15 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         }
 
         let keys = dates.map { dayKey(for: $0, calendar: calendar) }
-        let hours = keys.map { (records[$0]?.focusedSeconds ?? 0) / 3_600.0 }
-        let maxHours = hours.max() ?? 0
-        let peakIndex = maxHours > 0 ? hours.lastIndex(of: maxHours) : nil
+        let daySeconds = keys.map { records[$0]?.focusedSeconds ?? 0 }
+        let maxSeconds = daySeconds.max() ?? 0
+        let peakIndex = maxSeconds > 0 ? daySeconds.lastIndex(of: maxSeconds) : nil
         let weekdaySymbols = calendar.shortWeekdaySymbols
         let lastIndex = max(0, dates.count - 1)
 
         return dates.enumerated().map { idx, day in
             let key = keys[idx]
+            let seconds = daySeconds[idx]
             let axisLabel: String
             let tooltipLabel: String
             let showsAxisLabel: Bool
@@ -458,8 +455,8 @@ struct FocusStatistics: Codable, Equatable, Sendable {
                 id: key,
                 axisLabel: axisLabel,
                 tooltipLabel: tooltipLabel,
-                valueLabel: formatBarHours(hours[idx]),
-                hours: hours[idx],
+                valueLabel: formatFocusDuration(seconds),
+                hours: seconds / 3_600.0,
                 isPeak: idx == peakIndex,
                 showsAxisLabel: showsAxisLabel
             )

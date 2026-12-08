@@ -195,8 +195,11 @@ final class FocusStatisticsTests: XCTestCase {
 
         XCTAssertEqual(FocusStatistics.formatFocusDuration(.nan), "0m")
         XCTAssertEqual(FocusStatistics.formatFocusDuration(.infinity), "0m")
-        XCTAssertEqual(FocusStatistics.formatBarHours(.nan), "0h")
-        XCTAssertEqual(FocusStatistics.formatBarHours(.infinity), "0h")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(0), "0m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(45), "<1m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(45 * 60), "45m")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(3_600), "1h")
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(90 * 60), "1h 30m")
     }
 
     func testFormatsTodayBarsInTwelveHourAndTwentyFourHourClockFormats() throws {
@@ -387,8 +390,49 @@ final class FocusStatisticsTests: XCTestCase {
         XCTAssertEqual(summary.bars[4].hours, 0.5, accuracy: 0.001)
         XCTAssertEqual(summary.bars[5].hours, 0, accuracy: 0.001)
         XCTAssertEqual(summary.bars.filter(\.isPeak).map(\.id), ["bucket-3"])
+        XCTAssertEqual(summary.bars[2].valueLabel, "1h")
         XCTAssertEqual(summary.bars[3].tooltipLabel, "12 PM – 4 PM")
-        XCTAssertEqual(summary.bars[3].valueLabel, "2.0h")
+        XCTAssertEqual(summary.bars[3].valueLabel, "2h")
+        XCTAssertEqual(summary.bars[4].valueLabel, "30m")
+    }
+
+    func testBarLabelsMatchTotalAndGuardsActiveSessionAgainstBackwardClock() throws {
+        var stats = FocusStatistics()
+        let start = try date(2026, 8, 27, 16, 0)
+        stats.recordFocusSession(from: start, to: start.addingTimeInterval(45), completed: false, calendar: calendar)
+        let subMinute = stats.summary(for: .today, asOf: start.addingTimeInterval(60), calendar: calendar)
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(subMinute.totalFocusSeconds), "<1m")
+        XCTAssertEqual(subMinute.bars[4].valueLabel, "<1m")
+        XCTAssertFalse(subMinute.hasActiveSession)
+
+        // Clock stepping before activeSessionStart does not report an active session.
+        let backward = stats.summary(
+            for: .today,
+            asOf: start.addingTimeInterval(-60),
+            activeSessionStart: start,
+            activeSessionEnd: start.addingTimeInterval(25 * 60),
+            calendar: calendar
+        )
+        XCTAssertFalse(backward.hasActiveSession)
+
+        let active = stats.summary(
+            for: .today,
+            asOf: start.addingTimeInterval(10 * 60),
+            activeSessionStart: start,
+            activeSessionEnd: start.addingTimeInterval(25 * 60),
+            calendar: calendar
+        )
+        XCTAssertTrue(active.hasActiveSession)
+
+        // Three 45m sessions display 45m on each bar against a 2h 15m total.
+        var multi = FocusStatistics()
+        for hour in [9, 13, 17] {
+            let s = try date(2026, 8, 27, hour, 0)
+            multi.recordFocusSession(from: s, to: s.addingTimeInterval(45 * 60), completed: true, calendar: calendar)
+        }
+        let multiSummary = multi.summary(for: .today, asOf: try date(2026, 8, 27, 18, 0), calendar: calendar)
+        XCTAssertEqual(FocusStatistics.formatFocusDuration(multiSummary.totalFocusSeconds), "2h 15m")
+        XCTAssertEqual([multiSummary.bars[2].valueLabel, multiSummary.bars[3].valueLabel, multiSummary.bars[4].valueLabel], ["45m", "45m", "45m"])
     }
 
     func testExcludesSleepPausesAndCreditsCompletionToTheDayOfLastAwakeSegment() throws {
