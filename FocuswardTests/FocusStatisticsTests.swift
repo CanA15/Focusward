@@ -276,14 +276,14 @@ final class FocusStatisticsTests: XCTestCase {
         let priorWeek = try date(2026, 8, 18, 10, 0)
         let priorMonth = try date(2026, 7, 15, 10, 0)
 
-        // Prior focus below 60 seconds yields nil trend.
-        stats.recordFocusSession(from: priorWeek, to: priorWeek.addingTimeInterval(30), completed: false, calendar: calendar)
+        // Prior focus below the 30-minute baseline yields nil trend.
+        stats.recordFocusSession(from: priorWeek, to: priorWeek.addingTimeInterval(20 * 60), completed: false, calendar: calendar)
         stats.recordFocusSession(from: today.addingTimeInterval(-3_600), to: today, completed: true, calendar: calendar)
         XCTAssertNil(stats.summary(for: .sevenDays, asOf: today, calendar: calendar).focusTrendPercent)
 
         // Matching prior focus (1h vs 1h) yields 0%.
         stats.recordFocusSession(
-            from: priorWeek.addingTimeInterval(30),
+            from: priorWeek.addingTimeInterval(20 * 60),
             to: priorWeek.addingTimeInterval(3_600),
             completed: true,
             pruningRelativeTo: today,
@@ -310,6 +310,30 @@ final class FocusStatisticsTests: XCTestCase {
             calendar: calendar
         )
         XCTAssertEqual(stats.summary(for: .thirtyDays, asOf: today, calendar: calendar).focusTrendPercent, 50)
+    }
+
+    func testTrendProratesPriorWindowFinalDayByElapsedDayFraction() throws {
+        var stats = FocusStatistics()
+        // 2h on each of the 7 prior days (Aug 14..Aug 20) and 6 completed current days (Aug 21..Aug 26), plus 1h today by noon.
+        for day in 14 ... 26 {
+            let start = try date(2026, 8, day, 10, 0)
+            stats.recordFocusSession(
+                from: start,
+                to: start.addingTimeInterval(2 * 3_600),
+                completed: true,
+                pruningRelativeTo: try date(2026, 8, 27, 23, 0),
+                calendar: calendar
+            )
+        }
+        let noon = try date(2026, 8, 27, 12, 0)
+        stats.recordFocusSession(
+            from: try date(2026, 8, 27, 10, 0),
+            to: try date(2026, 8, 27, 11, 0),
+            completed: true,
+            calendar: calendar
+        )
+        // Current 7d = 6*2h + 1h = 13h. Prior 7d = 6*2h + 50%*2h = 13h -> 0%.
+        XCTAssertEqual(stats.summary(for: .sevenDays, asOf: noon, calendar: calendar).focusTrendPercent, 0)
     }
 
     func testTopBlockedWebsitesCapsAtEightAndComputesSharesAccurately() throws {

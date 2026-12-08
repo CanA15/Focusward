@@ -61,7 +61,8 @@ struct StatisticsView: View {
     private func focusDetail(for summary: StatisticsSummary) -> String {
         if let trend = summary.focusTrendPercent {
             let windowLabel = timeframe == .sevenDays ? "last week" : "last month"
-            return "\(trend > 0 ? "+" : "")\(trend)% vs \(windowLabel)"
+            let label = trend > 999 ? ">+999%" : "\(trend > 0 ? "+" : "")\(trend)%"
+            return "\(label) vs \(windowLabel)"
         }
         if summary.completedSessions > 0 {
             return summary.hasActiveSession

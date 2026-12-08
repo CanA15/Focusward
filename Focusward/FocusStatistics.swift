@@ -168,6 +168,7 @@ struct DailyStatisticsRecord: Codable, Equatable, Sendable {
 struct FocusStatistics: Codable, Equatable, Sendable {
     static let maxRetainedDays = 90
     static let maxSessionSeconds = TimeInterval(FocusDuration.maximumMinutes * 60)
+    static let minimumTrendPriorSeconds: TimeInterval = 30 * 60
 
     private(set) var dailyRecords: [String: DailyStatisticsRecord]
 
@@ -312,10 +313,14 @@ struct FocusStatistics: Codable, Equatable, Sendable {
 
         var focusTrendPercent: Int?
         if timeframe != .today, let priorEnd = calendar.date(byAdding: .day, value: -days, to: todayStart) {
-            let priorFocus = Self.trailingDates(endingAt: priorEnd, count: days, calendar: calendar).reduce(0.0) {
-                $0 + (working.dailyRecords[Self.dayKey(for: $1, calendar: calendar)]?.focusedSeconds ?? 0)
+            let dayLength = calendar.dateInterval(of: .day, for: date)?.duration ?? DailyStatisticsRecord.maxDailyFocusSeconds
+            let elapsedFraction = dayLength > 0 ? min(max(date.timeIntervalSince(todayStart) / dayLength, 0), 1) : 1
+            let priorDates = Self.trailingDates(endingAt: priorEnd, count: days, calendar: calendar)
+            let priorFocus = priorDates.enumerated().reduce(0.0) { total, entry in
+                let seconds = working.dailyRecords[Self.dayKey(for: entry.element, calendar: calendar)]?.focusedSeconds ?? 0
+                return total + (entry.offset == priorDates.count - 1 ? seconds * elapsedFraction : seconds)
             }
-            if priorFocus >= 60 {
+            if priorFocus >= Self.minimumTrendPriorSeconds {
                 focusTrendPercent = Int((((totalFocus - priorFocus) / priorFocus) * 100).rounded())
             }
         }
