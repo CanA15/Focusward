@@ -24,13 +24,19 @@ recover_destination() {
       /bin/rm -rf "$destination"
     fi
   fi
-  [[ "$owns_staging" == true ]] && /bin/rm -rf "$staging_destination"
+  if [[ "$owns_staging" == true ]]; then
+    /bin/rm -rf "$staging_destination"
+  fi
 }
 
 cleanup() {
   recover_destination
-  [[ -d "$temporary_built_app" ]] && "$launch_services" -u "$temporary_built_app" >/dev/null 2>&1 || true
-  [[ -n "$temporary_work_dir" ]] && /bin/rm -rf "$temporary_work_dir"
+  if [[ -d "$temporary_built_app" ]]; then
+    "$launch_services" -u "$temporary_built_app" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$temporary_work_dir" ]]; then
+    /bin/rm -rf "$temporary_work_dir"
+  fi
 }
 
 trap cleanup EXIT
@@ -47,10 +53,16 @@ install_app() {
   owns_staging=true
   /bin/rm -rf "$staging_destination" "$backup_destination"
   /usr/bin/ditto "$source_app" "$staging_destination"
+  if (( EUID == 0 )); then
+    /usr/sbin/chown -R root:admin "$staging_destination"
+    /bin/chmod -R go-w "$staging_destination"
+  fi
   /usr/bin/codesign --verify --deep --strict "$staging_destination"
 
   install_in_progress=true
-  [[ -e "$destination" ]] && /bin/mv "$destination" "$backup_destination"
+  if [[ -e "$destination" ]]; then
+    /bin/mv "$destination" "$backup_destination"
+  fi
   /bin/mv "$staging_destination" "$destination"
   /usr/bin/codesign --verify --deep --strict "$destination"
   /bin/rm -rf "$backup_destination"
@@ -58,7 +70,7 @@ install_app() {
 }
 
 if [[ "${1:-}" == "--install-built-app" ]]; then
-  [[ $# == 2 && -d "$2" ]] || exit 2
+  [[ $# == 2 && -d "$2" && ! -L "$2" ]] || exit 2
   install_app "$2"
   exit
 elif (( $# > 0 )); then

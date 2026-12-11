@@ -2,7 +2,11 @@
 set -euo pipefail
 
 readonly repo_root="${0:A:h:h}"
-readonly build_log="/tmp/focusward-xcodebuild.log"
+work_dir=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/focusward-check.XXXXXX")
+readonly work_dir
+trap '/bin/rm -rf "$work_dir"' EXIT
+readonly derived_data="$work_dir/DerivedData"
+readonly build_log="$work_dir/xcodebuild.log"
 
 developer_dir="${DEVELOPER_DIR:-}"
 if [[ -z "$developer_dir" ]]; then
@@ -32,7 +36,7 @@ print "Building and running tests (warnings as errors)…"
 "$developer_dir/usr/bin/xcodebuild" \
   -project "$repo_root/Focusward.xcodeproj" \
   -scheme Focusward \
-  -derivedDataPath /tmp/FocuswardDerived \
+  -derivedDataPath "$derived_data" \
   -destination "platform=macOS" \
   SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
   clean test | /usr/bin/tee "$build_log"
