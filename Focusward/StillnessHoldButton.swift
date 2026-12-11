@@ -80,6 +80,7 @@ struct StillnessHoldButton: View {
     var body: some View {
         let radius = compact ? StillnessRadius.button : StillnessRadius.largeButton
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let pressAnimation = reduceMotion ? StillnessMotion.fade : StillnessMotion.press
         // Hidden sizing envelope keeps the width fixed across idle, 2-digit, and 1-digit states.
         ZStack {
             Text(idleTitle).hidden()
@@ -87,8 +88,8 @@ struct StillnessHoldButton: View {
             Text(idleTitle).opacity(isHolding ? 0 : 1)
             Text(holdingTitle(displayedSecondsLeft)).opacity(isHolding ? 1 : 0)
         }
-        .animation(.easeOut(duration: 0.12), value: isHolding)
-        .font(Font.system(size: compact ? 12 : 14, weight: .semibold).monospacedDigit())
+        .animation(pressAnimation, value: isHolding)
+        .font(compact ? StillnessFont.captionSemibold : StillnessFont.largeButton)
         .lineLimit(1)
         .foregroundStyle(StillnessColor.red)
         .padding(.horizontal, compact ? 12 : 18)
@@ -107,8 +108,8 @@ struct StillnessHoldButton: View {
         .overlay {
             HoldMouseOverlay(isHolding: isHolding, onPressBegan: beginHold, onPressEnded: cancelHold)
         }
-        .scaleEffect(isHolding ? 0.98 : 1)
-        .animation(StillnessMotion.press, value: isHolding)
+        .scaleEffect(isHolding && !reduceMotion ? 0.98 : 1)
+        .animation(pressAnimation, value: isHolding)
         .contentShape(shape)
         .onDisappear {
             holdTask?.cancel()

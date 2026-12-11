@@ -191,3 +191,11 @@ extension XCTestCase {
         return try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 }
+
+final class TestClock {
+    var date: Date
+
+    init(_ date: Date) {
+        self.date = date
+    }
+}

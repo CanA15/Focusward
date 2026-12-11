@@ -9,18 +9,55 @@ private struct ShieldPageError: LocalizedError {
 extension FocuswardModel {
     func monitorBrowsers(at date: Date) async {
         completeSessionIfExpired(at: date)
-        guard sessionEnd != nil || dailyLimits.isActive else { return }
-        refreshDailyLimits(at: date)
-
-        // The session or Daily Limits can end while browsers answer. Each step reads the current state.
         let wallStart = now()
+        if sessionEnd != nil || dailyLimits.isActive {
+            await enforceBlocking(at: date, wallStart: wallStart)
+            guard !Task.isCancelled else { return }
+        }
+        await countFrontWebsite(at: date, wallStart: wallStart)
+    }
+
+    func updateMonitor(restartImmediately: Bool = false) {
+        updateSessionExpiryTimer()
+        if sessionEnd == nil && !dailyLimits.isActive {
+            recentRedirects.removeAll()
+            clearMonitoringError()
+        }
+        guard sessionEnd != nil || dailyLimits.isActive || !trackedWebsites.isEmpty else {
+            monitorTask?.cancel()
+            monitorTask = nil
+            stopCountingWebsiteTime()
+            return
+        }
+        guard monitorsBrowsersAutomatically else { return }
+        if restartImmediately {
+            monitorTask?.cancel()
+            monitorTask = nil
+        }
+        guard monitorTask == nil else { return }
+
+        // Blocking checks every tab twice a second. Counting time only reads the front tab, once a second.
+        monitorTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.monitorBrowsers(at: self.now())
+                try? await Task.sleep(for: .milliseconds(self.isProtectionActive ? 500 : 1_000))
+            }
+        }
+    }
+
+    // The session or Daily Limits can end while browsers answer. Each step reads the current state.
+    private func enforceBlocking(at date: Date, wallStart: Date) async {
+        refreshDailyLimits(at: date)
         let scan = await browserAutomation.scan()
+        guard !Task.isCancelled else { return }
         var errors = scan.errors
         var sessionRedirects = 0
         var dailyRedirects = 0
         var recordedDomainsThisScan: Set<String> = []
 
         for snapshot in scan.tabs {
+            guard !Task.isCancelled else { return }
             guard let hostname = DomainMatcher.hostname(from: snapshot.url) else { continue }
             do {
                 guard let match = try redirectMatch(for: hostname, at: date) else { continue }
@@ -37,6 +74,7 @@ extension FocuswardModel {
                 errors.append(error.localizedDescription)
             }
         }
+        guard !Task.isCancelled else { return }
 
         if sessionEnd == nil && !dailyLimits.isActive {
             recentRedirects.removeAll()
@@ -52,23 +90,35 @@ extension FocuswardModel {
         )
     }
 
-    func updateMonitor() {
-        updateSessionExpiryTimer()
-        guard sessionEnd != nil || dailyLimits.isActive else {
-            monitorTask?.cancel()
-            monitorTask = nil
-            recentRedirects.removeAll()
-            return
+    /// Counts a listed website while it's in the front tab of the frontmost browser and someone is using the Mac.
+    /// Only the hostname is kept, and only for websites in the lists.
+    private func countFrontWebsite(at date: Date, wallStart: Date) async {
+        guard !isSystemAsleep else { return }
+        let generation = websiteTrackingGeneration
+        var url: String?
+        if !trackedWebsites.isEmpty, usage.isUserActive(), let browser = usage.frontmostBrowser() {
+            url = await browserAutomation.frontTabURL(of: browser)
+            guard !isSystemAsleep, generation == websiteTrackingGeneration, !Task.isCancelled else { return }
         }
-        guard monitorsBrowsersAutomatically, monitorTask == nil else { return }
+        let observedAt = observedDate(from: date, wallStart: wallStart)
+        var domain: String?
+        if let url, let hostname = DomainMatcher.hostname(from: url) {
+            if dailyLimits.isActive { refreshDailyLimits(at: observedAt) }
+            domain = trackedWebsite(for: hostname, at: observedAt)
+        }
+        recordWebsiteTime(websiteTracker.observe(domain, at: observedAt), at: observedAt)
+    }
 
-        monitorTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                await self.monitorBrowsers(at: self.now())
-                try? await Task.sleep(for: .milliseconds(500))
-            }
-        }
+    // A blocked website isn't time spent on it. The shortest listed rule names the website, like blocking does.
+    private func trackedWebsite(for hostname: String, at date: Date) -> String? {
+        let isBlockedBySession =
+            (sessionEnd.map { $0 > date } ?? false)
+            && domains.contains { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) }
+        guard !isBlockedBySession, dailyLimits.blockingSite(for: hostname) == nil else { return nil }
+        return
+            trackedWebsites
+            .filter { DomainMatcher.isBlocked(hostname: hostname, by: [$0]) }
+            .min { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }
     }
 
     private func observedDate(from date: Date, wallStart: Date) -> Date {
@@ -88,7 +138,7 @@ extension FocuswardModel {
             let destination = try shieldURL(blockEnd: sessionEnd, hostname: hostname, mode: "session")
             return (matchedRule, destination, true)
         }
-        if let site = dailyLimits.blockingSite(for: hostname), let reset = dailyLimits.nextReset() {
+        if let site = dailyLimits.blockingSite(for: hostname), let reset = dailyLimits.nextReset(calendar: calendar) {
             let destination = try shieldURL(
                 blockEnd: reset,
                 hostname: hostname,

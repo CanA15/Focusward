@@ -72,7 +72,7 @@ private struct StillnessSidebar: View {
             HStack(spacing: 9) {
                 StillnessBrandBadge(size: 26)
                 Text("Focusward")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(StillnessFont.largeButton)
                     .tracking(-0.14)
                     .foregroundStyle(StillnessColor.ink)
                 Spacer(minLength: 0)
@@ -127,6 +127,7 @@ private struct SidebarNavItem: View {
                 Text(shortcut)
                     .font(StillnessFont.caption)
                     .foregroundStyle(isSelected ? StillnessColor.onAccent.opacity(0.7) : StillnessColor.ink3)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 8)
             .frame(height: 30)

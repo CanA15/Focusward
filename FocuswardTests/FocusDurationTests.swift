@@ -67,7 +67,7 @@ final class FocusDurationTests: XCTestCase {
         tracker.begin(at: start)
         XCTAssertEqual(tracker.release(at: start.addingTimeInterval(2.0)), .ignored)
 
-        // Releasing mid-hold records an abort (Stayed blocked).
+        // Releasing mid-hold records an abort.
         tracker.begin(at: start)
         XCTAssertEqual(tracker.release(at: start.addingTimeInterval(3.0)), .aborted)
 

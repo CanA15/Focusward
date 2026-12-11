@@ -144,6 +144,13 @@ final class FirefoxAccessibilityAutomationTests: XCTestCase {
         )
     }
 
+    func testRequiresFocusOrConfirmSupportBeforePreparingRedirect() {
+        XCTAssertTrue(FirefoxAccessibilityAutomation.canPrepareRedirect(focusSucceeded: true, supportsConfirm: false))
+        XCTAssertTrue(FirefoxAccessibilityAutomation.canPrepareRedirect(focusSucceeded: false, supportsConfirm: true))
+        XCTAssertTrue(FirefoxAccessibilityAutomation.canPrepareRedirect(focusSucceeded: true, supportsConfirm: true))
+        XCTAssertFalse(FirefoxAccessibilityAutomation.canPrepareRedirect(focusSucceeded: false, supportsConfirm: false))
+    }
+
     func testRequiresMainWindowFocusedAddressBarAndExpectedValueBeforeReturn() {
         let shield = "file:///Applications/Focusward.app/Contents/Resources/blocked.html#host=youtube.com"
         XCTAssertTrue(

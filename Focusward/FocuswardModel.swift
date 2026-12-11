@@ -19,7 +19,7 @@ enum DailyBreakError: LocalizedError {
 @MainActor
 @Observable
 final class FocuswardModel {
-    static let shared = FocuswardModel()
+    static let shared = makeShared()
 
     private(set) var sessionSites: [SessionSite]
     private(set) var durationOption: DurationOption
@@ -31,9 +31,11 @@ final class FocuswardModel {
     private(set) var sessionSleepStart: Date?
     private(set) var lastCompletedSessionMinutes: Int?
     private(set) var automationMessage = "Ready"
+    private(set) var monitoringError: String?
     private(set) var redirectedTabCount = 0
     private(set) var dailyLimits: DailyLimits
     private(set) var dailyLimitsMessage = "Inactive"
+    private(set) var dailyLimitsError: String?
     private(set) var dailyRedirectedTabCount = 0
     private(set) var statistics: FocusStatistics
     private(set) var statisticsClockFormat: StatisticsClockFormat
@@ -49,28 +51,49 @@ final class FocuswardModel {
     }
 
     static let redirectDeduplicationWindow: TimeInterval = 3
+    /// Time on websites is saved at least this often, and whenever a visit starts.
+    static let websiteTimeSaveInterval: TimeInterval = 30
 
     private let store: SessionStore
     let browserAutomation: any BrowserTabAutomation
-    let monitorsBrowsersAutomatically: Bool
+    let usage: UsageProbe
+    private(set) var monitorsBrowsersAutomatically: Bool
     let now: () -> Date
     let calendar: Calendar
     @ObservationIgnored var monitorTask: Task<Void, Never>?
     @ObservationIgnored var sessionExpiryTask: Task<Void, Never>?
     @ObservationIgnored var recentRedirects: [RedirectTabKey: RecentRedirect] = [:]
+    @ObservationIgnored var websiteTracker = WebsiteTimeTracker()
+    @ObservationIgnored private(set) var isSystemAsleep = false
+    @ObservationIgnored private(set) var websiteTrackingGeneration = 0
+    @ObservationIgnored private var unsavedWebsiteSeconds: TimeInterval = 0
+    @ObservationIgnored private var isDailyLimitsAddError = false
     @ObservationIgnored nonisolated(unsafe) private var workspaceObservers: [NSObjectProtocol] = []
+
+    private static func makeShared() -> FocuswardModel {
+        if AppRuntime.isRunningTestsOrPreviews || AppRuntime.existingOtherInstance != nil {
+            return FocuswardModel(
+                store: SessionStore(defaults: AppRuntime.makeEphemeralDefaults()),
+                monitorsBrowsersAutomatically: false
+            )
+        }
+        // AppDelegate enables browser monitoring in applicationDidFinishLaunching after confirming single instance.
+        return FocuswardModel(monitorsBrowsersAutomatically: false)
+    }
 
     // Tests turn off the automatic monitor and pass controlled dates.
     init(
         store: SessionStore = SessionStore(),
         browserAutomation: any BrowserTabAutomation = BrowserAutomation(),
+        usage: UsageProbe = .system,
         monitorsBrowsersAutomatically: Bool = true,
         now: @escaping () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar = .autoupdatingCurrent
     ) {
         let currentDate = now()
         self.store = store
         self.browserAutomation = browserAutomation
+        self.usage = usage
         self.monitorsBrowsersAutomatically = monitorsBrowsersAutomatically
         self.now = now
         self.calendar = calendar
@@ -89,13 +112,16 @@ final class FocuswardModel {
         }
 
         do {
-            dailyLimits = try store.loadDailyLimits() ?? DailyLimits(now: currentDate)
+            dailyLimits = try store.loadDailyLimits() ?? DailyLimits(now: currentDate, calendar: calendar)
             if dailyLimits.isActive {
                 dailyLimitsMessage = "Browser monitoring active"
             }
         } catch {
-            dailyLimits = DailyLimits(now: currentDate)
-            dailyLimitsMessage = "Couldn't read saved Daily Limits. A backup was kept."
+            dailyLimits = DailyLimits(now: currentDate, calendar: calendar)
+            let message = "Couldn't read saved Daily Limits. A backup was kept."
+            dailyLimitsMessage = message
+            dailyLimitsError = message
+            isDailyLimitsAddError = false
         }
 
         reconcileRestoredState(at: currentDate)
@@ -112,12 +138,23 @@ final class FocuswardModel {
         }
     }
 
+    func startAutomaticMonitoring() {
+        guard !monitorsBrowsersAutomatically else { return }
+        monitorsBrowsersAutomatically = true
+        observeSystemSleep()
+        updateMonitor()
+    }
+
     var domains: [String] { sessionSites.filter(\.isBlocked).map(\.domain) }
     var isSessionActive: Bool { isSessionActive(at: now()) }
     var usesCustomDuration: Bool { durationOption == .custom }
     var canStartSession: Bool { !domains.isEmpty && selectedDurationMinutes > 0 }
     var isProtectionActive: Bool { isSessionActive || dailyLimits.isActive }
     var canActivateDailyLimits: Bool { !dailyLimits.enabledSites.isEmpty }
+    /// Every website in the Block Session and Daily Limits lists, checked or not. Only these count toward Statistics.
+    var trackedWebsites: [String] {
+        Array(Set(sessionSites.map(\.domain)).union(dailyLimits.sites.map(\.domain))).sorted()
+    }
 
     var selectedDurationMinutes: Int {
         switch durationOption {
@@ -181,6 +218,7 @@ final class FocuswardModel {
         if isSessionActive {
             endDailyBreaksBlockedBySession()
         }
+        updateMonitor()
         return true
     }
 
@@ -199,6 +237,7 @@ final class FocuswardModel {
         guard !isSessionActive else { return }
         sessionSites.removeAll { $0.domain == domain }
         store.sessionSites = sessionSites
+        updateMonitor()
     }
 
     func selectDuration(_ option: DurationOption) {
@@ -236,7 +275,7 @@ final class FocuswardModel {
         store.sessionPauses = []
         store.sessionSleepStart = nil
         endDailyBreaksBlockedBySession()
-        updateMonitor()
+        updateMonitor(restartImmediately: true)
     }
 }
 
@@ -247,20 +286,33 @@ extension FocuswardModel {
     func addDailySite(_ rawValue: String, allowanceMinutes: Int = 30) -> Bool {
         guard !dailyLimits.isActive, let normalized = DomainMatcher.normalizeRule(rawValue) else { return false }
         if let existing = dailyLimits.overlappingSite(for: normalized) {
-            dailyLimitsMessage =
+            let message =
                 existing.domain == normalized
                 ? "\(normalized) already has a daily limit."
                 : "\(normalized) overlaps with \(existing.domain)."
+            dailyLimitsMessage = message
+            dailyLimitsError = message
+            isDailyLimitsAddError = true
             return false
         }
 
-        guard dailyLimits.addSite(domain: normalized, allowanceMinutes: allowanceMinutes, at: now()) else {
+        guard dailyLimits.addSite(domain: normalized, allowanceMinutes: allowanceMinutes, at: now(), calendar: calendar)
+        else {
             return false
         }
 
         dailyLimitsMessage = "Added \(normalized)"
+        dailyLimitsError = nil
+        isDailyLimitsAddError = false
         persistDailyLimits()
+        updateMonitor()
         return true
+    }
+
+    func clearDailyLimitsAddError() {
+        guard isDailyLimitsAddError else { return }
+        dailyLimitsError = nil
+        isDailyLimitsAddError = false
     }
 
     func stepDailyAllowance(for domain: String, deltaMinutes: Int) {
@@ -271,6 +323,8 @@ extension FocuswardModel {
             return
         }
         dailyLimitsMessage = "Updated \(domain)"
+        dailyLimitsError = nil
+        isDailyLimitsAddError = false
         persistDailyLimits()
     }
 
@@ -278,13 +332,18 @@ extension FocuswardModel {
         refreshDailyLimits()
         guard dailyLimits.setSiteEnabled(enabled, for: domain) else { return }
         dailyLimitsMessage = enabled ? "Enabled \(domain)" : "Paused \(domain)"
+        dailyLimitsError = nil
+        isDailyLimitsAddError = false
         persistDailyLimits()
     }
 
     func removeDailyLimit(for domain: String) {
         guard dailyLimits.removeSite(domain: domain) else { return }
         dailyLimitsMessage = "Removed \(domain)"
+        dailyLimitsError = nil
+        isDailyLimitsAddError = false
         persistDailyLimits()
+        updateMonitor()
     }
 
     func setDailyLimitsActive(_ active: Bool) {
@@ -292,11 +351,13 @@ extension FocuswardModel {
         if active, !canActivateDailyLimits { return }
 
         let date = now()
-        dailyLimits.setActive(active, at: date)
+        dailyLimits.setActive(active, at: date, calendar: calendar)
         dailyRedirectedTabCount = 0
         dailyLimitsMessage = active ? "Starting browser monitoring…" : "Inactive"
+        dailyLimitsError = nil
+        isDailyLimitsAddError = false
         persistDailyLimits()
-        updateMonitor()
+        updateMonitor(restartImmediately: active)
     }
 
     func canStartDailyBreak(for domain: String) -> Bool {
@@ -320,20 +381,20 @@ extension FocuswardModel {
             throw DailyBreakError.blockedBySession(domain: domain)
         }
         let date = now()
-        guard dailyLimits.startBreak(for: domain, minutes: minutes, at: date) else {
+        guard dailyLimits.startBreak(for: domain, minutes: minutes, at: date, calendar: calendar) else {
             throw DailyBreakError.unavailable(domain: domain)
         }
         persistDailyLimits()
     }
 
     func endDailyBreak(for domain: String) {
-        guard dailyLimits.endBreak(for: domain, at: now()) else { return }
+        guard dailyLimits.endBreak(for: domain, at: now(), calendar: calendar) else { return }
         persistDailyLimits()
     }
 
     func refreshDailyLimits(at date: Date? = nil) {
         let previous = dailyLimits
-        dailyLimits.refresh(at: date ?? now())
+        dailyLimits.refresh(at: date ?? now(), calendar: calendar)
         if dailyLimits != previous {
             persistDailyLimits()
         }
@@ -347,10 +408,12 @@ extension FocuswardModel {
     func completeSessionIfExpired(at date: Date? = nil) {
         let checkDate = date ?? now()
         guard let end = sessionEnd, end <= checkDate else { return }
-        finishSession(message: "Session complete", completed: true, at: end, pruningRelativeTo: checkDate)
+        finishSession(message: "Session complete", completed: true, at: end)
     }
 
     func handleSystemSleep(at date: Date? = nil) {
+        isSystemAsleep = true
+        stopCountingWebsiteTime()
         let sleepDate = date ?? now()
         guard let start = sessionStart, let end = sessionEnd, sleepDate < end else { return }
         guard sessionSleepStart == nil else { return }
@@ -360,15 +423,11 @@ extension FocuswardModel {
     }
 
     func handleSystemWake(at date: Date? = nil) {
+        isSystemAsleep = false
         let wakeDate = date ?? now()
         closeSleepPause(upTo: sessionEnd.map { min(wakeDate, $0) } ?? wakeDate)
         completeSessionIfExpired(at: wakeDate)
         refreshDailyLimits(at: wakeDate)
-    }
-
-    func recordFrictionSave() {
-        statistics.recordFrictionSave(at: now(), calendar: calendar)
-        persistStatistics()
     }
 
     func setStatisticsClockFormat(_ format: StatisticsClockFormat) {
@@ -381,14 +440,9 @@ extension FocuswardModel {
         at date: Date? = nil,
         calendar: Calendar? = nil
     ) -> StatisticsSummary {
-        let targetDate = date ?? now()
-        let effectiveEnd = sessionEnd.map { min(targetDate, $0) } ?? targetDate
-        return statistics.summary(
+        statistics.summary(
             for: timeframe,
-            asOf: targetDate,
-            activeSessionStart: sessionStart,
-            activeSessionEnd: sessionEnd,
-            activeSessionPauses: effectiveSessionPauses(asOf: effectiveEnd),
+            asOf: date ?? now(),
             clockFormat: statisticsClockFormat,
             calendar: calendar ?? self.calendar
         )
@@ -396,6 +450,52 @@ extension FocuswardModel {
 
     func recordBlockedAttempt(domain: String, at date: Date) {
         statistics.recordBlockedAttempt(domain: domain, at: date, calendar: calendar)
+    }
+
+    func recordWebsiteTime(_ update: WebsiteTimeTracker.Update, at date: Date) {
+        var recordedVisit = false
+        if let credit = update.credit {
+            statistics.recordWebsiteTime(domain: credit.domain, from: credit.start, to: credit.end, calendar: calendar)
+            unsavedWebsiteSeconds += credit.end.timeIntervalSince(credit.start)
+            if let normalized = DomainMatcher.normalizeRule(credit.domain) {
+                // A continuous stay across midnight shouldn't show time with 0 visits on the new day.
+                for dayDate in creditedDayDates(for: credit) {
+                    let key = FocusStatistics.dayKey(for: dayDate, calendar: calendar)
+                    if (statistics.dailyRecords[key]?.websiteVisits[normalized] ?? 0) == 0 {
+                        statistics.recordWebsiteVisit(domain: normalized, at: dayDate, calendar: calendar)
+                        recordedVisit = true
+                    }
+                }
+            }
+        }
+        if let domain = update.visitStart {
+            statistics.recordWebsiteVisit(domain: domain, at: date, calendar: calendar)
+            recordedVisit = true
+        }
+        if recordedVisit || unsavedWebsiteSeconds >= Self.websiteTimeSaveInterval {
+            persistStatistics()
+        }
+    }
+
+    /// Ends the current stretch on a website, for sleep, quitting, or when nothing is listed any more.
+    func stopCountingWebsiteTime() {
+        websiteTrackingGeneration &+= 1
+        websiteTracker.reset()
+        if unsavedWebsiteSeconds > 0 { persistStatistics() }
+    }
+
+    private func creditedDayDates(for credit: WebsiteTimeTracker.Credit) -> [Date] {
+        guard credit.end > credit.start else { return [] }
+        let startDay = calendar.startOfDay(for: credit.start)
+        let endDay = calendar.startOfDay(for: credit.end)
+        if endDay > startDay && credit.end > endDay {
+            return [credit.start, credit.end]
+        }
+        return [credit.start]
+    }
+
+    func clearMonitoringError() {
+        monitoringError = nil
     }
 
     func applyMonitoringOutcome(
@@ -407,6 +507,7 @@ extension FocuswardModel {
         if didRecordBlockedAttempt {
             persistStatistics()
         }
+        monitoringError = (sessionEnd != nil || dailyLimits.isActive) ? errors.first : nil
         if sessionEnd != nil {
             redirectedTabCount += sessionRedirects
             automationMessage = monitoringMessage(errors: errors, redirects: sessionRedirects)
@@ -433,17 +534,6 @@ extension FocuswardModel {
 
         closeSleepPause(upTo: min(currentDate, storedEnd))
         if storedEnd <= currentDate {
-            if let start = sessionStart, storedEnd > start {
-                statistics.recordFocusSession(
-                    from: start,
-                    to: storedEnd,
-                    completed: true,
-                    excluding: sessionPauses,
-                    pruningRelativeTo: currentDate,
-                    calendar: calendar
-                )
-                persistStatistics()
-            }
             sessionStart = nil
             sessionEnd = nil
             sessionPauses = []
@@ -463,14 +553,8 @@ extension FocuswardModel {
             : "Browser monitoring active"
     }
 
-    private func finishSession(
-        message: String,
-        completed: Bool,
-        at date: Date,
-        pruningRelativeTo referenceDate: Date? = nil
-    ) {
+    private func finishSession(message: String, completed: Bool, at date: Date) {
         let effectiveEnd = sessionEnd.map { min(date, $0) } ?? date
-        let pruneReference = referenceDate ?? effectiveEnd
         let pauses = effectiveSessionPauses(asOf: effectiveEnd)
         if let start = sessionStart, effectiveEnd > start {
             let awakeSeconds = FocusStatistics.awakeSeconds(from: start, to: effectiveEnd, excluding: pauses)
@@ -478,15 +562,6 @@ extension FocuswardModel {
                 completed && awakeSeconds > 0
                 ? max(1, Int((awakeSeconds / 60).rounded()))
                 : nil
-            statistics.recordFocusSession(
-                from: start,
-                to: effectiveEnd,
-                completed: completed,
-                excluding: pauses,
-                pruningRelativeTo: pruneReference,
-                calendar: calendar
-            )
-            persistStatistics()
         } else {
             lastCompletedSessionMinutes = nil
         }
@@ -536,7 +611,7 @@ extension FocuswardModel {
 
     private func endDailyBreaksBlockedBySession() {
         let previous = dailyLimits
-        dailyLimits.endBreaks(overlapping: domains, at: now())
+        dailyLimits.endBreaks(overlapping: domains, at: now(), calendar: calendar)
         if dailyLimits != previous { persistDailyLimits() }
     }
 
@@ -548,11 +623,15 @@ extension FocuswardModel {
         do {
             try store.saveDailyLimits(dailyLimits)
         } catch {
-            dailyLimitsMessage = "Couldn't save Daily Limits. \(error.localizedDescription)"
+            let message = "Couldn't save Daily Limits. \(error.localizedDescription)"
+            dailyLimitsMessage = message
+            dailyLimitsError = message
+            isDailyLimitsAddError = false
         }
     }
 
     private func persistStatistics() {
         try? store.saveStatistics(statistics)
+        unsavedWebsiteSeconds = 0
     }
 }

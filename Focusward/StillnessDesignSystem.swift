@@ -61,11 +61,12 @@ enum StillnessRadius {
 
 /// SF Pro everywhere; numbers always use tabular digits.
 enum StillnessFont {
-    static let pageTitle = Font.system(size: 22, weight: .bold)
-    static let sheetTitle = Font.system(size: 15, weight: .semibold)
+    static let pageTitle = Font.system(size: 22, weight: .bold).monospacedDigit()
+    static let sheetTitle = Font.system(size: 15, weight: .semibold).monospacedDigit()
     static let clock = Font.system(size: 56, weight: .light).monospacedDigit()
     static let clockSmall = Font.system(size: 28, weight: .regular).monospacedDigit()
     static let metric = Font.system(size: 28, weight: .semibold).monospacedDigit()
+    static let largeButton = Font.system(size: 14, weight: .semibold).monospacedDigit()
     static let body = Font.system(size: 13, weight: .regular).monospacedDigit()
     static let bodyMedium = Font.system(size: 13, weight: .medium).monospacedDigit()
     static let bodySemibold = Font.system(size: 13, weight: .semibold).monospacedDigit()
@@ -216,12 +217,12 @@ struct StillnessSectionLabel: View {
 
 struct StillnessCaption: View {
     let text: String
-    var isWarning: Bool = false
+    var isEmphasized: Bool = false
 
     var body: some View {
         Text(text)
-            .font(StillnessFont.caption)
-            .foregroundStyle(isWarning ? StillnessColor.red : StillnessColor.ink2)
+            .font(isEmphasized ? StillnessFont.captionMedium : StillnessFont.caption)
+            .foregroundStyle(isEmphasized ? StillnessColor.ink : StillnessColor.ink2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 4)
     }
@@ -281,9 +282,23 @@ struct StillnessPressStyle: ButtonStyle {
     var scale: CGFloat = 0.97
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? scale : 1)
-            .animation(StillnessMotion.press, value: configuration.isPressed)
+        PressBody(configuration: configuration, scale: scale)
+    }
+
+    private struct PressBody: View {
+        let configuration: Configuration
+        let scale: CGFloat
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
+                .opacity(configuration.isPressed && reduceMotion ? 0.78 : 1)
+                .animation(
+                    reduceMotion ? StillnessMotion.fade : StillnessMotion.press,
+                    value: configuration.isPressed
+                )
+        }
     }
 }
 
@@ -306,7 +321,7 @@ struct StillnessButton: View {
         var metrics: (height: CGFloat, padding: CGFloat, radius: CGFloat, font: Font, iconSize: CGFloat) {
             switch self {
             case .large:
-                (38, 20, StillnessRadius.largeButton, Font.system(size: 14, weight: .semibold).monospacedDigit(), 12)
+                (38, 20, StillnessRadius.largeButton, StillnessFont.largeButton, 12)
             case .regular:
                 (30, 14, StillnessRadius.button, StillnessFont.bodyMedium, 10)
             case .small:
@@ -361,6 +376,7 @@ struct StillnessHoverRemoveButton: View {
     let domain: String
     let isRowHovered: Bool
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -377,8 +393,8 @@ struct StillnessHoverRemoveButton: View {
         .help(label)
         .focused($isFocused)
         .opacity(isRowHovered || isFocused ? 1 : 0)
-        .allowsHitTesting(isRowHovered)
-        .animation(.easeOut(duration: 0.12), value: isRowHovered || isFocused)
+        .allowsHitTesting(isRowHovered || isFocused)
+        .animation(reduceMotion ? StillnessMotion.fade : StillnessMotion.press, value: isRowHovered || isFocused)
     }
 }
 
@@ -410,13 +426,14 @@ struct StillnessSegmentedControl<Option: Hashable>: View {
     var compact: Bool = false
     var fillsWidth: Bool = false
     var isEnabled: Bool = true
+    var accessibilityLabel: String? = nil
     let onSelect: (Option) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var indicator
 
     var body: some View {
-        HStack(spacing: 0) {
+        let control = HStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
                 let isSelected = option == selection
                 Button {
@@ -447,10 +464,20 @@ struct StillnessSegmentedControl<Option: Hashable>: View {
             }
         }
         .padding(2)
-        .background(StillnessColor.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(
+            StillnessColor.fill, in: RoundedRectangle(cornerRadius: StillnessRadius.button, style: .continuous)
+        )
         .fixedSize(horizontal: !fillsWidth, vertical: true)
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.5)
+
+        if let accessibilityLabel {
+            control
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(accessibilityLabel)
+        } else {
+            control
+        }
     }
 }
 

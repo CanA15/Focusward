@@ -49,11 +49,20 @@ enum ScriptingDictionary {
             let resourcesDirectory = bundle.resourceURL,
             let definitionName = bundle.object(forInfoDictionaryKey: "OSAScriptingDefinition") as? String,
             let resourceURL = fallbackDefinitionURL(in: resourcesDirectory, named: definitionName),
-            let data = try? Data(contentsOf: resourceURL)
+            let data = readBoundedDefinition(at: resourceURL)
         else {
             return nil
         }
         return parse(data)
+    }
+
+    static func readBoundedDefinition(at url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxDefinitionBytes + 1), data.count <= maxDefinitionBytes else {
+            return nil
+        }
+        return data
     }
 
     static func fallbackDefinitionURL(in resourcesDirectory: URL, named definitionName: String) -> URL? {

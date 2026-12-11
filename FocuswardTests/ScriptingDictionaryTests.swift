@@ -163,6 +163,8 @@ final class ScriptingDictionaryTests: XCTestCase {
         XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "/etc/hosts"))
         XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "Link.sdef"))
         XCTAssertNil(ScriptingDictionary.fallbackDefinitionURL(in: resources, named: "Huge.sdef"))
+        XCTAssertEqual(ScriptingDictionary.readBoundedDefinition(at: validFile), Data("<dictionary/>".utf8))
+        XCTAssertNil(ScriptingDictionary.readBoundedDefinition(at: oversizedFile))
     }
 
     func testRejectsOversizedDataAndDoesNotResolveExternalEntities() throws {

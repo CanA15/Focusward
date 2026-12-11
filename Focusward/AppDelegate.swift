@@ -30,6 +30,33 @@ enum QuitPolicy {
     }
 }
 
+enum AppRuntime {
+    static var isRunningTestsOrPreviews: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        return NSClassFromString("XCTestCase") != nil
+            || environment.keys.contains { $0.hasPrefix("XCTest") }
+            || environment["XCInjectBundleInto"] != nil
+            || environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    }
+
+    static var existingOtherInstance: NSRunningApplication? {
+        guard let bundleIdentifier = Bundle.main.bundleIdentifier else { return nil }
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        return
+            NSRunningApplication
+            .runningApplications(withBundleIdentifier: bundleIdentifier)
+            .filter { $0.processIdentifier != currentPID && !$0.isTerminated }
+            .min { ($0.launchDate ?? .distantFuture) < ($1.launchDate ?? .distantFuture) }
+    }
+
+    static func makeEphemeralDefaults() -> UserDefaults {
+        let suiteName = "app.focusward.local.ephemeral.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? UserDefaults()
+        defaults.removePersistentDomain(forName: suiteName)
+        return defaults
+    }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let showMainWindowNotification = Notification.Name("app.focusward.local.showMainWindow")
@@ -38,16 +65,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isDuplicateInstance = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        guard !isRunningTestsOrPreviews, let bundleIdentifier = Bundle.main.bundleIdentifier else { return }
+        guard !AppRuntime.isRunningTestsOrPreviews else { return }
 
-        let currentPID = ProcessInfo.processInfo.processIdentifier
-        let existingInstance =
-            NSRunningApplication
-            .runningApplications(withBundleIdentifier: bundleIdentifier)
-            .filter { $0.processIdentifier != currentPID && !$0.isTerminated }
-            .min { ($0.launchDate ?? .distantFuture) < ($1.launchDate ?? .distantFuture) }
-
-        if let existingInstance {
+        if let existingInstance = AppRuntime.existingOtherInstance {
             isDuplicateInstance = true
             DistributedNotificationCenter.default().postNotificationName(
                 Self.showMainWindowNotification,
@@ -68,7 +88,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard !isDuplicateInstance,
+        guard !isDuplicateInstance else { return }
+        if !AppRuntime.isRunningTestsOrPreviews {
+            FocuswardModel.shared.startAutomaticMonitoring()
+        }
+        guard
             let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
             let icon = NSImage(contentsOf: iconURL)
         else {
@@ -89,6 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard !isDuplicateInstance else { return }
+        FocuswardModel.shared.stopCountingWebsiteTime()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -132,13 +161,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             openMainWindow?()
         }
-    }
-
-    private var isRunningTestsOrPreviews: Bool {
-        let environment = ProcessInfo.processInfo.environment
-        return NSClassFromString("XCTestCase") != nil
-            || environment.keys.contains { $0.hasPrefix("XCTest") }
-            || environment["XCInjectBundleInto"] != nil
-            || environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 }

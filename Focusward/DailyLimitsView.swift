@@ -24,13 +24,7 @@ struct DailyLimitsView: View {
     }
 
     private var noticeMessage: String? {
-        let message = model.dailyLimitsMessage
-        let routinePrefixes = ["Added ", "Updated ", "Removed ", "Enabled ", "Paused ", "Blocked "]
-        let routineExact: Set<String> = ["Inactive", "Browser monitoring active", "Starting browser monitoring…"]
-        if routineExact.contains(message) || routinePrefixes.contains(where: { message.hasPrefix($0) }) {
-            return nil
-        }
-        return message
+        model.dailyLimitsError ?? (model.dailyLimits.isActive ? model.monitoringError : nil)
     }
 
     private var footerCaption: String {
@@ -63,9 +57,12 @@ struct DailyLimitsView: View {
             }
 
             limitsGroup
-            StillnessCaption(text: noticeMessage ?? footerCaption, isWarning: noticeMessage != nil)
+            StillnessCaption(text: noticeMessage ?? footerCaption, isEmphasized: noticeMessage != nil)
         }
         .animation(stateAnimation, value: model.dailyLimits.isActive)
+        .onChange(of: newSiteText) { _, _ in
+            model.clearDailyLimitsAddError()
+        }
         .sheet(item: $confirmation) { confirmation in
             switch confirmation {
             case .startBreak(let domain):
@@ -73,7 +70,6 @@ struct DailyLimitsView: View {
             case .turnOff:
                 TurnOffDailyLimitsSheet(
                     holdDuration: model.unlockFrictionDelay.seconds,
-                    onAbort: { model.recordFrictionSave() },
                     onConfirm: {
                         withAnimation(stateAnimation) { model.setDailyLimitsActive(false) }
                     }
@@ -95,7 +91,7 @@ struct DailyLimitsView: View {
                     DailyLimitRow(site: site) {
                         confirmation = .startBreak(domain: site.domain)
                     } onRemove: {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                        withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.18)) {
                             model.removeDailyLimit(for: site.domain)
                         }
                     }
@@ -120,7 +116,7 @@ struct DailyLimitsView: View {
 
     private func addSite() {
         var added = false
-        withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.22)) {
+        withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.22)) {
             added = model.addDailySite(newSiteText)
         }
         if added { newSiteText = "" }
@@ -182,7 +178,7 @@ private struct DailyLimitRow: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : StillnessMotion.easeOut(0.2), value: isOnBreak)
+        .animation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.2), value: isOnBreak)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(minHeight: 50)
@@ -247,7 +243,7 @@ private struct DailyLimitRow: View {
                 .transition(swapTransition)
             } else if site.isEnabled && isOnBreak {
                 StillnessButton(title: "End break", size: .small) {
-                    withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.2)) {
+                    withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.2)) {
                         model.endDailyBreak(for: site.domain)
                     }
                 }
@@ -282,7 +278,6 @@ private enum DailyConfirmation: Identifiable {
 private struct TurnOffDailyLimitsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let holdDuration: TimeInterval
-    let onAbort: () -> Void
     let onConfirm: () -> Void
 
     var body: some View {
@@ -294,7 +289,6 @@ private struct TurnOffDailyLimitsSheet: View {
                 StillnessHoldButton(
                     idleTitle: "Hold \(max(1, Int(holdDuration.rounded())))s to turn off",
                     duration: holdDuration,
-                    onAbort: onAbort,
                     onComplete: {
                         onConfirm()
                         dismiss()
@@ -316,6 +310,7 @@ private struct BreakRequestSheet: View {
 
     @Environment(FocuswardModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let domain: String
     @State private var step = Step.length
     @State private var breakMinutes: Int?
@@ -347,8 +342,9 @@ private struct BreakRequestSheet: View {
             StillnessSegmentedControl(
                 options: breakLengthOptions,
                 selection: selectedBreakMinutes,
-                label: { $0 == breakLengthOptions.last ? "All \($0)m" : "\($0)m" },
-                fillsWidth: true
+                label: { $0 == breakLengthOptions.last ? "All \(shortDurationText(minutes: $0))" : "\($0)m" },
+                fillsWidth: true,
+                accessibilityLabel: "Break length"
             ) { breakMinutes = $0 }
 
             let remainingAfter = site?.remainingMinutes(afterBreakOf: selectedBreakMinutes) ?? 0
@@ -393,7 +389,6 @@ private struct BreakRequestSheet: View {
                 StillnessHoldButton(
                     idleTitle: "Hold 5s to start break",
                     duration: 5,
-                    onAbort: { model.recordFrictionSave() },
                     onComplete: startBreak
                 )
 
@@ -406,15 +401,15 @@ private struct BreakRequestSheet: View {
 
             if let failure {
                 Text(failure)
-                    .font(StillnessFont.caption)
-                    .foregroundStyle(StillnessColor.red)
+                    .font(StillnessFont.captionMedium)
+                    .foregroundStyle(StillnessColor.ink)
             }
         }
     }
 
     private func startBreak() {
         do {
-            try withAnimation(StillnessMotion.easeOut(0.2)) {
+            try withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.2)) {
                 try model.startDailyBreak(for: domain, minutes: selectedBreakMinutes)
             }
             dismiss()

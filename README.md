@@ -16,7 +16,7 @@ Focusward is a free, local-only website blocker for macOS, supporting Safari, Go
 - **Hold to unlock:** Ending a session early or turning off Daily Limits requires a 15-, 30-, or 60-second hold, chosen before you start.
 - **Local blocked page:** Blocked tabs show an animated Bosphorus halftone with automatic Light/Dark mode, Reduce Motion support, and zero remote assets.
 - **Menu bar popover:** Start sessions, watch countdowns, and toggle Daily Limits from the menu bar.
-- **Local statistics:** Track focus hours, blocked visits, and how often you stopped before unlocking.
+- **Local statistics:** See how long you spend on the websites in your lists, day by day and per website, and how many visits were blocked.
 - **Relaunch recovery:** Active sessions and Daily Limits resume automatically after relaunching.
 - **Native macOS design:** Built for macOS with Light/Dark mode, VoiceOver labels, Reduce Motion support, and a universal `arm64` / `x86_64` build.
 
@@ -50,7 +50,7 @@ Give each website its own daily break allowance, and start or monitor sessions f
 
 ## Privacy
 
-Focusward has no backend, analytics, crash reporter, update checker, or networking code. While blocking is active, it reads open tab URLs only to extract hostnames in memory — full URLs, paths, query parameters, and browsing history are never saved or logged. See [Security and privacy](docs/SECURITY.md) for the full boundary and known limits.
+Focusward has no backend, analytics, crash reporter, update checker, or networking code. It reads browser tab URLs only to extract hostnames in memory (all tabs while blocking is active, or the front tab for Statistics on listed websites) — full URLs, paths, query parameters, and browsing history are never saved or logged. See [Security and privacy](docs/SECURITY.md) for the full boundary and known limits.
 
 ## Install from source
 

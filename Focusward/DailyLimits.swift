@@ -13,6 +13,8 @@ struct DailyBreak: Codable, Equatable {
 }
 
 struct DailyLimitSite: Codable, Equatable, Identifiable {
+    static let maxBreakCount = 10_000
+
     let domain: String
     var allowanceMinutes: Int
     var isEnabled: Bool
@@ -61,7 +63,7 @@ struct DailyLimitSite: Codable, Equatable, Identifiable {
         let decodedUsed = try container.decode(TimeInterval.self, forKey: .usedSeconds)
         usedSeconds = decodedUsed.isFinite ? min(max(0, decodedUsed), TimeInterval(allowanceMinutes * 60)) : 0
         activeBreak = try container.decodeIfPresent(DailyBreak.self, forKey: .activeBreak)
-        breakCount = max(0, try container.decodeIfPresent(Int.self, forKey: .breakCount) ?? 0)
+        breakCount = min(max(0, try container.decodeIfPresent(Int.self, forKey: .breakCount) ?? 0), Self.maxBreakCount)
     }
 
     func remainingMinutes(afterBreakOf minutes: Int) -> Int {

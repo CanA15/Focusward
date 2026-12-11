@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
   <title>Blocked by Focusward</title>
   <style>
     /* Colours follow docs/DESIGN.md: the icon blue is the only accent; text uses ink and ink2. */
@@ -111,7 +111,7 @@
     @media (max-width: 920px) { .stage { align-items: center; justify-content: center; padding: 1.5rem; } }
     @media (max-width: 480px) { .card { padding: 1.25rem 1.25rem 1.2rem; } .header { gap: 0.5rem; } }
     @keyframes rise { from { opacity: 0; transform: translateY(0.45rem); } to { opacity: 1; transform: none; } }
-    @media (prefers-reduced-motion: reduce) { main { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { main { animation: none; } a.cta { transition: none; } a.cta:active { transform: none; } }
   </style>
 </head>
 <body>
@@ -152,6 +152,13 @@
         return `${pad(m)}:${pad(s)}`;
       }
 
+      function formatMinutes(total) {
+        const clamped = Math.max(0, Math.floor(total));
+        const h = Math.floor(clamped / 60), m = clamped % 60;
+        if (h > 0 && m > 0) return `${h}h ${m}m`;
+        return h > 0 ? `${h}h` : `${m}m`;
+      }
+
       let timerInterval = null;
       function syncFromHash() {
         if (timerInterval !== null) { clearInterval(timerInterval); timerInterval = null; }
@@ -159,7 +166,8 @@
 
         const params = new URLSearchParams(location.hash.slice(1));
         const rawEnd = Number(params.get("end"));
-        const end = Number.isFinite(rawEnd) && rawEnd > 0 ? rawEnd * 1000 : NaN;
+        const endMs = rawEnd * 1000;
+        const end = Number.isFinite(endMs) && endMs > 0 && endMs <= 8.64e15 ? endMs : NaN;
         const host = params.get("host");
         const mode = params.get("mode");
         const rawLeft = Number(params.get("left"));
@@ -182,7 +190,7 @@
           reason.textContent = "Blocked by Daily Limits.";
           if (hasBreakTime) {
             status.textContent = "Limits on";
-            timer.textContent = `${breakMinutesLeft} min`;
+            timer.textContent = formatMinutes(breakMinutesLeft);
             ends.textContent = "Break time left today";
             message.textContent = isBreakBlockedBySession
               ? "You can take a break after the Block Session ends."
@@ -198,7 +206,7 @@
           const isToday = endDate.toDateString() === new Date().toDateString();
           const endTime = endDate.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
           const endDay = endDate.toLocaleDateString([], { month: "short", day: "numeric" });
-          ends.textContent = isToday ? `Ends at ${endTime}` : `Ends ${endDay}, ${endTime}`;
+          ends.textContent = isToday ? `Until ${endTime}` : `Until ${endDay}, ${endTime}`;
         }
 
         function updateTimer() {
@@ -207,6 +215,7 @@
           if (remaining === 0) {
             clearInterval(timerInterval);
             timerInterval = null;
+            card.classList.remove("used-up");
             card.classList.add("finished");
             status.textContent = mode === "daily" ? "Allowance reset" : "Session ended";
             reason.textContent = mode === "daily" ? "Break time is available again." : "No longer blocked.";

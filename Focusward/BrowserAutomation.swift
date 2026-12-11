@@ -57,6 +57,9 @@ enum BrowserAutomationError: LocalizedError, Equatable {
 protocol BrowserTabAutomation: Sendable {
     func scan() async -> BrowserScanResult
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool
+    /// The page in the browser's front window, for counting time on websites. It never asks for permission and
+    /// returns nil when the browser doesn't answer quickly.
+    func frontTabURL(of browser: SupportedBrowser) async -> String?
 }
 
 final class BrowserAutomation: BrowserTabAutomation {
@@ -64,20 +67,20 @@ final class BrowserAutomation: BrowserTabAutomation {
     private let chrome = AppleEventBrowserAutomation(browser: .chrome, fallbackSchema: .chrome)
     private let arc = AppleEventBrowserAutomation(browser: .arc, fallbackSchema: nil)
     private let firefox = FirefoxAccessibilityAutomation()
+    private let coordinator: BrowserScanCoordinator
+
+    init() {
+        let (safari, chrome, arc, firefox) = (safari, chrome, arc, firefox)
+        coordinator = BrowserScanCoordinator(scanners: [
+            .safari: { try await safari.tabs() },
+            .chrome: { try await chrome.tabs() },
+            .arc: { try await arc.tabs() },
+            .firefox: { try await firefox.tabs() },
+        ])
+    }
 
     func scan() async -> BrowserScanResult {
-        // Each browser runs on its own queue, so a permission prompt in one browser does not delay the others.
-        let results = await withTaskGroup(of: (Int, [BrowserTabSnapshot], String?).self) { group in
-            group.addTask { await Self.collect(index: 0) { try await self.safari.tabs() } }
-            group.addTask { await Self.collect(index: 1) { try await self.chrome.tabs() } }
-            group.addTask { await Self.collect(index: 2) { try await self.arc.tabs() } }
-            group.addTask { await Self.collect(index: 3) { try await self.firefox.tabs() } }
-
-            var collected: [(Int, [BrowserTabSnapshot], String?)] = []
-            for await item in group { collected.append(item) }
-            return collected.sorted { $0.0 < $1.0 }
-        }
-        return BrowserScanResult(tabs: results.flatMap(\.1), errors: results.compactMap(\.2))
+        await coordinator.scan()
     }
 
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool {
@@ -89,14 +92,13 @@ final class BrowserAutomation: BrowserTabAutomation {
         }
     }
 
-    private static func collect(
-        index: Int,
-        operation: () async throws -> [BrowserTabSnapshot]
-    ) async -> (Int, [BrowserTabSnapshot], String?) {
-        do {
-            return (index, try await operation(), nil)
-        } catch {
-            return (index, [], error.localizedDescription)
+    func frontTabURL(of browser: SupportedBrowser) async -> String? {
+        guard await !coordinator.isBusy(browser) else { return nil }
+        switch browser {
+        case .safari: return await safari.frontTabURL()
+        case .chrome: return await chrome.frontTabURL()
+        case .arc: return await arc.frontTabURL()
+        case .firefox: return await firefox.frontTabURL()
         }
     }
 }
@@ -176,6 +178,39 @@ actor AppleEventBrowserAutomation {
             return false
         } catch {
             throw Self.automationError(error, for: browser)
+        }
+    }
+
+    func frontTabURL() -> String? {
+        guard let application = runningApplication(),
+            let schema = resolveSchema(for: application),
+            let activeTabProperty = schema.activeTabProperty
+        else {
+            return nil
+        }
+
+        // Only a browser Focusward may already control is asked, so counting time never shows a prompt.
+        let target = NSAppleEventDescriptor(processIdentifier: application.processIdentifier)
+        guard let address = target.aeDesc,
+            AEDeterminePermissionToAutomateTarget(address, AEEventClass(kAECoreSuite), AEEventID(kAEGetData), false)
+                == OSStatus(noErr)
+        else {
+            return nil
+        }
+
+        do {
+            let window = try elementSpecifier(class: schema.windowClass, at: 1)
+            let activeTab = try propertySpecifier(activeTabProperty, of: window)
+            let reply = try send(
+                kAEGetData,
+                [keyDirectObject: try propertySpecifier(schema.urlProperty, of: activeTab)],
+                to: target,
+                interactive: false
+            )
+            guard reply.descriptorType != typeType, let url = reply.stringValue, !url.isEmpty else { return nil }
+            return url
+        } catch {
+            return nil
         }
     }
 
@@ -315,7 +350,7 @@ actor AppleEventBrowserAutomation {
                 snapshots.append(contentsOf: try fallbackWindowSnapshots(at: windowIndex, in: target, schema: schema))
             }
             return snapshots
-        } catch let error as NSError where !Self.isBrowserGone(error) && !Self.isPermissionDenied(error) {
+        } catch let error as NSError where Self.shouldFallbackFromSpaceScan(error) {
             return try spaceTabSnapshotsWindowByWindow(in: target, schema: schema, spaceClass: spaceClass)
         }
     }
@@ -466,7 +501,8 @@ actor AppleEventBrowserAutomation {
     private func send(
         _ eventID: AEEventID,
         _ parameters: [AEKeyword: NSAppleEventDescriptor],
-        to target: NSAppleEventDescriptor
+        to target: NSAppleEventDescriptor,
+        interactive: Bool = true
     ) throws -> NSAppleEventDescriptor {
         let event = NSAppleEventDescriptor.appleEvent(
             withEventClass: kAECoreSuite,
@@ -479,7 +515,10 @@ actor AppleEventBrowserAutomation {
             event.setParam(value, forKeyword: keyword)
         }
 
-        let reply = try event.sendEvent(options: [.waitForReply, .canInteract], timeout: 30)
+        let reply = try event.sendEvent(
+            options: interactive ? [.waitForReply, .canInteract] : [.waitForReply, .neverInteract],
+            timeout: interactive ? 30 : 2
+        )
         if let errorNumber = reply.paramDescriptor(forKeyword: keyErrorNumber)?.int32Value, errorNumber != 0 {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(errorNumber))
         }
@@ -556,6 +595,14 @@ extension AppleEventBrowserAutomation {
 
     private static func isPermissionDenied(_ error: NSError) -> Bool {
         hasOSStatus(error, in: errAEEventNotPermitted)
+    }
+
+    private static func isTimeout(_ error: NSError) -> Bool {
+        hasOSStatus(error, in: errAETimeout)
+    }
+
+    static func shouldFallbackFromSpaceScan(_ error: NSError) -> Bool {
+        !isBrowserGone(error) && !isPermissionDenied(error) && !isTimeout(error)
     }
 
     private static func automationError(_ error: Error, for browser: SupportedBrowser) -> Error {

@@ -11,14 +11,14 @@ Focusward never requires or contacts a backend. Every visual asset, including th
 3. Focusward scans each running supported browser on its own background queue:
    - **Safari, Google Chrome, and Arc** answer Apple Events for open windows, spaces (in Arc), tabs, and tab URLs. Focusward reads the browser's bundled `.sdef` scripting definition to resolve its four-character codes.
    - **Firefox** answers macOS Accessibility API queries for each open window's active tab URL and address bar.
-   - Running each browser on its own queue keeps slow replies or permission prompts from blocking the UI or other browsers.
+   - Running each browser on its own queue and tracking in-flight scans per browser keeps slow replies or permission prompts from blocking the UI, other browsers, or website time tracking.
 4. Full URLs exist only during a scan; Focusward extracts hostnames in memory and never logs or persists complete URLs.
 5. Matching tabs are redirected to the bundled `blocked.html`.
 6. Native timers remain authoritative; the countdown in `blocked.html` is display-only.
 
 ## Hold-to-unlock
 
-Ending a Block Session early or turning off Daily Limits requires holding the button continuously for the configured delay (`15s`, `30s`, or `60s`, locked while either feature is active). Releasing early drains the progress fill and records a local save, shown as **Stayed blocked** in Statistics. Starting a Daily Limits break requires picking a length and holding for 5 seconds. VoiceOver users can start the same timed hold via an accessibility action and cancel by activating again; the full wait still applies.
+Ending a Block Session early or turning off Daily Limits requires holding the button continuously for the configured delay (`15s`, `30s`, or `60s`, locked while either feature is active). Releasing early drains the progress fill and keeps blocking. Starting a Daily Limits break requires picking a length and holding for 5 seconds. VoiceOver users can start the same timed hold via an accessibility action and cancel by activating again; the full wait still applies.
 
 While a Block Session or Daily Limits are active, ordinary quits are refused. Logout, restart, and shutdown still quit Focusward normally.
 
@@ -44,11 +44,13 @@ SwiftUI views use the shared tokens and components in `StillnessDesignSystem.swi
 
 ## Local statistics
 
-Focusward stores up to 90 days of local aggregates in `UserDefaults` (`focusStatistics`): awake Block Session time per day and hour, completed sessions, cancelled hold-to-unlock saves, and blocked visit counts per normalized hostname. Full URLs, paths, query parameters, and page titles are never saved.
+Statistics show how long you spend on the websites in your Block Session and Daily Limits lists, checked or not, whether or not blocking is on. Focusward stores up to 90 days of local aggregates in `UserDefaults` (`focusStatistics`): seconds per listed website per hour of each day, visits per website, and blocked visits per website. Full URLs, paths, query parameters, page titles, and unlisted websites are never saved.
 
-Block Session time excludes system sleep intervals (observed via `NSWorkspace` sleep/wake notifications and persisted while the session is active) and uses consistent second/minute/hour duration formatting across KPI totals, chart bars, and the live Block Session readout. Today bars label each 4-hour time range directly (`AM/PM` or `24h`), while 7-day and 30-day charts show their date window and calendar dates. 7-day and 30-day trend percentages prorate the prior window's final day by the elapsed fraction of today and require at least 30 minutes of prior session time.
+While any website is listed, the browser monitor keeps running: twice a second while blocking is on, otherwise once a second. Each check reads only the front tab of the frontmost supported browser (`BrowserTabAutomation.frontTabURL`), and only while someone is using the Mac (input in the last 2 minutes, or a video keeping the display awake). `WebsiteTimeTracker` credits each sample's website with the time until the next sample, at most 5 seconds, so a slow browser, a missed check, or sleep never adds time. A blocked website isn't counted. A visit starts when a website comes to the front after more than a minute away. Time is saved when a visit starts, at least every 30 seconds, and on sleep and quit; sleep also ends the current stretch.
 
-**Most blocked** shows each website's blocked visits and its share of all blocked visits in the timeframe, so shares sum to 100% across all sites (including those beyond the top eight). Focusward doesn't estimate time saved, since a blocked visit reveals nothing about how long the stay would have lasted. Overlapping rules are rejected in both Block Sessions and Daily Limits so visits don't split across subdomains.
+The Today chart has 24 hourly bars, labelled every 6 hours (`AM/PM` or `24h`); 7-day and 30-day charts have one bar per day. Today and the current hour are still counting, so they're drawn lighter, read "so far", and never count as the peak. Daily average counts today as the part of the day that has passed; on Today it shows the last 7 days. 7-day and 30-day trend percentages prorate the prior window's final day by the elapsed fraction of today and require at least 30 minutes of prior time.
+
+**Time by website** lists websites by time in the timeframe, the top 6 first. Hovering a row, or focusing it with the keyboard, shows that website alone in the chart on its own scale; the preview stays while the pointer moves into the chart to read a single bar. Overlapping rules are rejected in both Block Sessions and Daily Limits; when the two lists overlap, the shortest matching rule names the website, so time and visits don't split across subdomains.
 
 A blocked visit counts once per browser tab. Rapid polls seeing the same blocked site within 3 seconds (for instance, while the blocked page loads) count as one visit, as do multiple tabs on the same site in a single scan.
 

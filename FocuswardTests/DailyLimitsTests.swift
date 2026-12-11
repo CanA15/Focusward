@@ -257,6 +257,74 @@ final class DailyLimitsTests: XCTestCase {
         XCTAssertTrue(reddit.isEnabled)
     }
 
+    func testCapsDecodedBreakCountToPreventOverflow() throws {
+        let start = try date(2026, 8, 27, 10, 0)
+        let saved = CorruptDailyLimits(
+            isActive: true,
+            periodStart: calendar.startOfDay(for: start),
+            sites: [
+                CorruptDailyLimitSite(
+                    domain: "youtube.com",
+                    allowanceMinutes: 30,
+                    usedSeconds: 0,
+                    activeBreak: nil,
+                    breakCount: Int.max
+                )
+            ]
+        )
+        var limits = try PropertyListDecoder().decode(DailyLimits.self, from: PropertyListEncoder().encode(saved))
+        XCTAssertEqual(limits.site(for: "youtube.com")?.breakCount, DailyLimitSite.maxBreakCount)
+        XCTAssertTrue(limits.startBreak(for: "youtube.com", minutes: 5, at: start, calendar: calendar))
+        XCTAssertEqual(limits.site(for: "youtube.com")?.breakCount, DailyLimitSite.maxBreakCount + 1)
+    }
+
+    @MainActor
+    func testModelForwardsInjectedCalendarToDailyLimitsAndTracksDailyLimitsError() async throws {
+        var tokyoCalendar = Calendar(identifier: .gregorian)
+        tokyoCalendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 9 * 3_600))
+        // 2026-08-27 14:55 UTC is 23:55 in UTC+9; 10 minutes later crosses midnight in UTC+9 (not UTC).
+        let beforeTokyoMidnight = try gmtDate(2026, 8, 27, 14, 55)
+        let afterTokyoMidnight = try gmtDate(2026, 8, 27, 15, 5)
+        let clock = TestClock(beforeTokyoMidnight)
+
+        let defaults = try makeDefaults()
+        defaults.set(Data("corrupt".utf8), forKey: "dailyLimits")
+        let model = FocuswardModel(
+            store: SessionStore(defaults: defaults),
+            browserAutomation: PassiveTestBrowsers(),
+            usage: UsageProbe(frontmostBrowser: { nil }, isUserActive: { false }),
+            monitorsBrowsersAutomatically: false,
+            now: { clock.date },
+            calendar: tokyoCalendar
+        )
+
+        // Corrupt load sets dailyLimitsError, which clearDailyLimitsAddError() must preserve.
+        XCTAssertEqual(model.dailyLimitsError, "Couldn't read saved Daily Limits. A backup was kept.")
+        model.clearDailyLimitsAddError()
+        XCTAssertEqual(model.dailyLimitsError, "Couldn't read saved Daily Limits. A backup was kept.")
+
+        XCTAssertEqual(model.dailyLimits.periodStart, tokyoCalendar.startOfDay(for: beforeTokyoMidnight))
+        XCTAssertTrue(model.addDailySite("youtube.com", allowanceMinutes: 30))
+        XCTAssertNil(model.dailyLimitsError)
+
+        // Overlapping site sets an add error that clearDailyLimitsAddError() clears.
+        XCTAssertFalse(model.addDailySite("m.youtube.com"))
+        XCTAssertEqual(model.dailyLimitsError, "m.youtube.com overlaps with youtube.com.")
+        model.clearDailyLimitsAddError()
+        XCTAssertNil(model.dailyLimitsError)
+
+        model.setDailyLimitsActive(true)
+        try model.startDailyBreak(for: "youtube.com", minutes: 5)
+        XCTAssertNotNil(model.dailyLimits.site(for: "youtube.com")?.activeBreak)
+
+        // Crossing UTC+9 midnight resets Daily Limits via the forwarded model calendar.
+        clock.date = afterTokyoMidnight
+        model.refreshDailyLimits(at: clock.date)
+        XCTAssertEqual(model.dailyLimits.periodStart, tokyoCalendar.startOfDay(for: afterTokyoMidnight))
+        XCTAssertEqual(model.dailyLimits.site(for: "youtube.com")?.usedSeconds, 0)
+        XCTAssertNil(model.dailyLimits.site(for: "youtube.com")?.activeBreak)
+    }
+
     func testAllowsZeroMinuteAllowanceAndBlocksImmediately() throws {
         let start = try date(2026, 8, 27, 10, 0)
         var limits = try limits(sites: ["youtube.com": 0], at: start)
@@ -362,4 +430,10 @@ private struct CorruptDailyLimitSite: Encodable {
     let usedSeconds: TimeInterval
     let activeBreak: DailyBreak?
     let breakCount: Int
+}
+
+private struct PassiveTestBrowsers: BrowserTabAutomation {
+    func scan() async -> BrowserScanResult { BrowserScanResult(tabs: [], errors: []) }
+    func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool { false }
+    func frontTabURL(of browser: SupportedBrowser) async -> String? { nil }
 }

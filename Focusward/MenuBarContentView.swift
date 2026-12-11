@@ -54,6 +54,9 @@ struct MenuBarContentView: View {
         .onChange(of: model.dailyLimits.isActive) { _, isActive in
             if !isActive { isConfirmingLimitsOff = false }
         }
+        .onDisappear {
+            isConfirmingLimitsOff = false
+        }
     }
 
     // MARK: - Sections
@@ -102,7 +105,6 @@ struct MenuBarContentView: View {
                         idleTitle: "Hold \(model.unlockFrictionDelay.rawValue)s",
                         duration: model.unlockFrictionDelay.seconds,
                         compact: true,
-                        onAbort: { model.recordFrictionSave() },
                         onComplete: { model.endSessionEarly() }
                     )
                     .fixedSize()
@@ -154,7 +156,6 @@ struct MenuBarContentView: View {
                         idleTitle: "Hold \(model.unlockFrictionDelay.rawValue)s to turn off",
                         duration: model.unlockFrictionDelay.seconds,
                         compact: true,
-                        onAbort: { model.recordFrictionSave() },
                         onComplete: {
                             isConfirmingLimitsOff = false
                             withAnimation(stateAnimation) { model.setDailyLimitsActive(false) }
@@ -261,6 +262,7 @@ private struct PopoverFooterButton: View {
                 Text(shortcut)
                     .font(StillnessFont.caption)
                     .foregroundStyle(isHovered ? StillnessColor.onAccent.opacity(0.75) : StillnessColor.ink3)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 9)
             .frame(height: 26)

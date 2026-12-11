@@ -360,89 +360,105 @@ extension FocuswardModelTests {
         model.completeSessionIfExpired(at: currentTime)
         XCTAssertTrue(model.isSessionActive)
 
-        // At expiry, session finishes cleanly and records completed focus time without needing monitorBrowsers.
+        // At expiry, the session finishes cleanly without needing monitorBrowsers.
         currentTime = currentTime.addingTimeInterval(60)
         model.completeSessionIfExpired(at: currentTime)
         XCTAssertFalse(model.isSessionActive)
         XCTAssertNil(model.sessionEnd)
         XCTAssertEqual(model.automationMessage, "Session complete")
+        XCTAssertEqual(model.lastCompletedSessionMinutes, 25)
 
-        let summary = model.statisticsSummary(for: .today, at: currentTime)
-        XCTAssertEqual(summary.completedSessions, 1)
-        XCTAssertEqual(summary.totalFocusSeconds, 25 * 60, accuracy: 0.1)
-
-        // Calling again is a no-op and does not double-count statistics.
+        // Calling again is a no-op.
         model.completeSessionIfExpired(at: currentTime.addingTimeInterval(10))
-        XCTAssertEqual(model.statisticsSummary(for: .today, at: currentTime).completedSessions, 1)
+        XCTAssertEqual(model.lastCompletedSessionMinutes, 25)
     }
 
-    func testRecordsBlockedAttemptsFocusTimeAndFrictionSavesIntoStatistics() async throws {
-        var currentTime = Date(timeIntervalSince1970: 2_000_000_000)
-        let browsers = FakeBrowsers(urls: ["https://m.youtube.com/watch?v=123"])
+    func testCountsTheFrontListedWebsiteOnlyWhileSomeoneIsUsingTheMac() async throws {
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        var currentTime = start
+        let usage = FakeUsage()
+        let browsers = FakeBrowsers(urls: [])
         let store = try makeStore()
-        let model = makeModel(browsers: browsers, store: store, now: { currentTime })
-
+        let model = makeModel(browsers: browsers, store: store, usage: usage.probe, now: { currentTime })
+        // Listed but not blocking: an unchecked Block Session website and a website in inactive Daily Limits.
         model.addSessionSite("youtube.com")
-        model.selectDuration(.preset(25))
-        model.startSession()
+        model.setSessionSiteBlocked("youtube.com", isBlocked: false)
+        model.addDailySite("reddit.com")
+        XCTAssertEqual(model.trackedWebsites, ["reddit.com", "youtube.com"])
 
-        await model.monitorBrowsers(at: currentTime)
-        model.recordFrictionSave()
+        func sample(_ seconds: Int) async {
+            for _ in 0..<seconds {
+                await model.monitorBrowsers(at: currentTime)
+                currentTime = currentTime.addingTimeInterval(1)
+            }
+        }
 
-        currentTime = currentTime.addingTimeInterval(10 * 60)
-        model.endSessionEarly()
+        // 10 seconds on m.youtube.com count for youtube.com, as one visit.
+        await browsers.setFrontURL("https://m.youtube.com/watch?v=1", for: .chrome)
+        await sample(10)
+        // Idle without input: nothing counts after the last active sample.
+        usage.isActive = false
+        await sample(5)
+        // Another app in front, then an unlisted website: nothing counts.
+        usage.isActive = true
+        usage.browser = nil
+        await sample(5)
+        usage.browser = .chrome
+        await browsers.setFrontURL("https://example.com/", for: .chrome)
+        await sample(5)
+        // reddit.com for 4 seconds, then back to youtube.com within a minute: the same youtube.com visit.
+        await browsers.setFrontURL("https://www.reddit.com/r/swift", for: .chrome)
+        await sample(4)
+        await browsers.setFrontURL("https://youtube.com/", for: .chrome)
+        await sample(3)
+        model.stopCountingWebsiteTime()
 
-        let summary = model.statisticsSummary(for: .today, at: currentTime)
-        XCTAssertEqual(summary.totalBlockedAttempts, 1)
-        XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["youtube.com"])
-        XCTAssertEqual(summary.frictionSaves, 1)
-        XCTAssertEqual(summary.totalFocusSeconds, 10 * 60, accuracy: 0.1)
-        XCTAssertEqual(summary.topBlockedWebsites.first?.percentLabel, "100%")
+        // The last sample before stopping has no next sample to close it, so it adds nothing.
+        let summary = model.statisticsSummary(for: .sevenDays, at: currentTime)
+        XCTAssertEqual(summary.websites.map(\.domain), ["youtube.com", "reddit.com"])
+        XCTAssertEqual(summary.websites.map(\.seconds), [12, 4])
+        XCTAssertEqual(summary.websites.map(\.visits), [1, 1])
 
-        // Verify persistence across relaunch
+        // Stopping saved the time, so a relaunch shows it.
         let restored = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
-        let restoredSummary = restored.statisticsSummary(for: .today, at: currentTime)
-        XCTAssertEqual(restoredSummary.totalBlockedAttempts, 1)
-        XCTAssertEqual(restoredSummary.frictionSaves, 1)
-        XCTAssertEqual(restoredSummary.totalFocusSeconds, 10 * 60, accuracy: 0.1)
+        XCTAssertEqual(restored.statisticsSummary(for: .sevenDays, at: currentTime).totalSeconds, 16, accuracy: 0.1)
     }
 
-    func testStatisticsSummaryRetainsExpiredSessionBeforeCompletionRuns() throws {
+    func testDoesNotCountBlockedTimeAndStopsCountingAtSleep() async throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
         var currentTime = start
-        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { currentTime })
+        let usage = FakeUsage()
+        let browsers = FakeBrowsers(urls: [])
+        let model = makeModel(browsers: browsers, store: try makeStore(), usage: usage.probe, now: { currentTime })
         model.addSessionSite("youtube.com")
-        model.selectDuration(.preset(25))
+        model.addSessionSite("reddit.com")
+        model.setSessionSiteBlocked("reddit.com", isBlocked: false)
+        await browsers.setFrontURL("https://youtube.com/", for: .safari)
+        usage.browser = .safari
+
+        // During a Block Session, the blocked youtube.com isn't time on it. The unchecked reddit.com still counts.
         model.startSession()
+        for _ in 0..<3 {
+            await model.monitorBrowsers(at: currentTime)
+            currentTime = currentTime.addingTimeInterval(1)
+        }
+        await browsers.setFrontURL("https://reddit.com/", for: .safari)
+        for _ in 0..<3 {
+            await model.monitorBrowsers(at: currentTime)
+            currentTime = currentTime.addingTimeInterval(1)
+        }
 
-        currentTime = start.addingTimeInterval(26 * 60)
-        let beforeSettle = model.statisticsSummary(for: .today, at: currentTime)
-        XCTAssertEqual(beforeSettle.totalFocusSeconds, 25 * 60, accuracy: 0.1)
-        XCTAssertEqual(beforeSettle.completedSessions, 1)
+        // Sleep ends the stretch: the hours asleep never count.
+        model.handleSystemSleep(at: currentTime)
+        currentTime = currentTime.addingTimeInterval(3 * 3_600)
+        model.handleSystemWake(at: currentTime)
+        await model.monitorBrowsers(at: currentTime)
+        await model.monitorBrowsers(at: currentTime.addingTimeInterval(1))
 
-        model.completeSessionIfExpired(at: currentTime)
-        let afterSettle = model.statisticsSummary(for: .today, at: currentTime)
-        XCTAssertEqual(afterSettle.totalFocusSeconds, 25 * 60, accuracy: 0.1)
-        XCTAssertEqual(afterSettle.completedSessions, 1)
-    }
-
-    func testCompletingPastExpiredSessionDoesNotPruneNewerStatistics() throws {
-        let start = Date(timeIntervalSince1970: 2_000_000_000)
-        var currentTime = start
-        let model = try makeModel(browsers: FakeBrowsers(urls: []), now: { currentTime })
-        model.addSessionSite("youtube.com")
-        model.selectDuration(.preset(25))
-        model.startSession()
-
-        // Simulate waking 3 days later and recording a newer event before the expired session settles.
-        currentTime = start.addingTimeInterval(3 * 86_400)
-        model.recordFrictionSave()
-        model.completeSessionIfExpired(at: currentTime)
-
-        let weekSummary = model.statisticsSummary(for: .sevenDays, at: currentTime)
-        XCTAssertEqual(weekSummary.frictionSaves, 1)
-        XCTAssertEqual(weekSummary.completedSessions, 1)
-        XCTAssertEqual(weekSummary.totalFocusSeconds, 25 * 60, accuracy: 0.1)
+        let summary = model.statisticsSummary(for: .sevenDays, at: currentTime.addingTimeInterval(1))
+        XCTAssertEqual(summary.websites.map(\.domain), ["reddit.com"])
+        XCTAssertEqual(summary.totalSeconds, 3, accuracy: 0.1)
+        XCTAssertEqual(summary.websites.first?.visits, 2)
     }
 
     func testDeduplicatesBlockedVisitsAcrossRapidPollsStuckTabsAndSlowReplies() async throws {
@@ -517,15 +533,16 @@ extension FocuswardModelTests {
         let summary = model.statisticsSummary(for: .today, at: start.addingTimeInterval(1))
         XCTAssertEqual(model.redirectedTabCount, 8)
         XCTAssertEqual(summary.totalBlockedAttempts, 2)
-        XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["reddit.com", "youtube.com"])
-        XCTAssertEqual(summary.topBlockedWebsites.map(\.attempts), [1, 1])
+        XCTAssertEqual(
+            model.statistics.dailyRecords.values.first?.blockedAttemptsByDomain,
+            ["reddit.com": 1, "youtube.com": 1]
+        )
     }
 
-    func testExcludesSystemSleepFromLiveCompletedAndBadgeSessionStatistics() throws {
+    func testExcludesSystemSleepFromLiveAndBadgeSessionTime() throws {
         let start = Date(timeIntervalSince1970: 2_000_000_000)
         var currentTime = start
-        let store = try makeStore()
-        let model = makeModel(browsers: FakeBrowsers(urls: []), store: store, now: { currentTime })
+        let model = makeModel(browsers: FakeBrowsers(urls: []), store: try makeStore(), now: { currentTime })
 
         model.addSessionSite("youtube.com")
         model.selectDuration(.preset(90))
@@ -535,9 +552,6 @@ extension FocuswardModelTests {
         currentTime = start.addingTimeInterval(20 * 60)
         model.handleSystemSleep(at: currentTime)
         XCTAssertEqual(model.sessionFocusedSeconds(at: start.addingTimeInterval(45 * 60)), 20 * 60)
-        XCTAssertEqual(
-            model.statisticsSummary(for: .today, at: start.addingTimeInterval(45 * 60)).totalFocusSeconds, 20 * 60,
-            accuracy: 0.1)
 
         currentTime = start.addingTimeInterval(60 * 60)
         model.handleSystemWake(at: currentTime)
@@ -545,10 +559,6 @@ extension FocuswardModelTests {
 
         currentTime = start.addingTimeInterval(90 * 60)
         model.completeSessionIfExpired(at: currentTime)
-
-        let completed = model.statisticsSummary(for: .today, at: currentTime)
-        XCTAssertEqual(completed.totalFocusSeconds, 50 * 60, accuracy: 0.1)
-        XCTAssertEqual(completed.completedSessions, 1)
         XCTAssertEqual(model.lastCompletedSessionMinutes, 50)
     }
 
@@ -568,7 +578,7 @@ extension FocuswardModelTests {
         XCTAssertEqual(midRestored.sessionFocusedSeconds(at: midRelaunch), 15 * 60)
         XCTAssertEqual(midRestored.sessionFocusedSeconds(at: start.addingTimeInterval(65 * 60)), 35 * 60)
 
-        // Relaunching after sleeping past expiry records only the 15m awake time.
+        // Relaunching after sleeping past expiry ends the session.
         let expiredStore = try makeStore()
         let expiredModel = makeModel(browsers: FakeBrowsers(urls: []), store: expiredStore, now: { start })
         expiredModel.addSessionSite("youtube.com")
@@ -579,13 +589,11 @@ extension FocuswardModelTests {
         let wakeTime = start.addingTimeInterval(4 * 3_600)
         let restored = makeModel(browsers: FakeBrowsers(urls: []), store: expiredStore, now: { wakeTime })
         XCTAssertFalse(restored.isSessionActive)
-        XCTAssertEqual(restored.statisticsSummary(for: .today, at: wakeTime).totalFocusSeconds, 15 * 60, accuracy: 0.1)
+        XCTAssertNil(restored.sessionSleepStart)
 
-        // Waking while running produces the same awake total and badge duration.
+        // Waking while running counts only the awake time for the badge.
         expiredModel.handleSystemWake(at: wakeTime)
         XCTAssertFalse(expiredModel.isSessionActive)
-        XCTAssertEqual(
-            expiredModel.statisticsSummary(for: .today, at: wakeTime).totalFocusSeconds, 15 * 60, accuracy: 0.1)
         XCTAssertEqual(expiredModel.lastCompletedSessionMinutes, 15)
     }
 
@@ -613,9 +621,9 @@ extension FocuswardModelTests {
         legacyModel.startSession()
         await legacyModel.monitorBrowsers(at: start)
 
-        let summary = legacyModel.statisticsSummary(for: .today, at: start)
-        XCTAssertEqual(summary.topBlockedWebsites.map(\.domain), ["youtube.com"])
-        XCTAssertEqual(summary.totalBlockedAttempts, 1)
+        XCTAssertEqual(
+            legacyModel.statistics.dailyRecords.values.first?.blockedAttemptsByDomain, ["youtube.com": 1])
+        XCTAssertEqual(legacyModel.statisticsSummary(for: .today, at: start).totalBlockedAttempts, 1)
     }
 
     private func makeModel(
@@ -625,14 +633,17 @@ extension FocuswardModelTests {
         try makeModel(browsers: browsers, store: makeStore(), now: now)
     }
 
+    // Without a probe, no browser is in front, so tests that don't check time on websites never count any.
     private func makeModel(
         browsers: FakeBrowsers,
         store: SessionStore,
+        usage: UsageProbe = UsageProbe(frontmostBrowser: { nil }, isUserActive: { false }),
         now: @escaping () -> Date = { Date() }
     ) -> FocuswardModel {
         FocuswardModel(
             store: store,
             browserAutomation: browsers,
+            usage: usage,
             monitorsBrowsersAutomatically: false,
             now: now
         )
@@ -640,6 +651,16 @@ extension FocuswardModelTests {
 
     private func makeStore() throws -> SessionStore {
         try SessionStore(defaults: makeDefaults())
+    }
+}
+
+@MainActor
+private final class FakeUsage {
+    var browser: SupportedBrowser? = .chrome
+    var isActive = true
+
+    var probe: UsageProbe {
+        UsageProbe(frontmostBrowser: { self.browser }, isUserActive: { self.isActive })
     }
 }
 
@@ -655,6 +676,7 @@ private actor FakeBrowsers: BrowserTabAutomation {
     private let failingRedirectBrowsers: Set<SupportedBrowser>
     private(set) var redirects: [Redirect] = []
     private var onRedirect: (@MainActor @Sendable () -> Void)?
+    private var frontURLs: [SupportedBrowser: String] = [:]
 
     init(
         tabs: [BrowserTabSnapshot],
@@ -684,6 +706,14 @@ private actor FakeBrowsers: BrowserTabAutomation {
 
     func setTabs(_ tabs: [BrowserTabSnapshot]) {
         openTabs = tabs
+    }
+
+    func setFrontURL(_ url: String?, for browser: SupportedBrowser) {
+        frontURLs[browser] = url
+    }
+
+    func frontTabURL(of browser: SupportedBrowser) -> String? {
+        frontURLs[browser]
     }
 
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) async throws -> Bool {

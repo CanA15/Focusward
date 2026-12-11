@@ -30,10 +30,15 @@ struct FocusSessionView: View {
             heroGroup
             websitesSection
 
-            if !model.isSessionActive {
+            if model.isSessionActive {
+                if let monitoringError = model.monitoringError {
+                    StillnessCaption(text: monitoringError, isEmphasized: true)
+                        .transition(.opacity)
+                }
+            } else {
                 StillnessCaption(
                     text: overlapNotice ?? "Includes subdomains. Nothing leaves this Mac.",
-                    isWarning: overlapNotice != nil
+                    isEmphasized: overlapNotice != nil
                 )
                 .transition(.opacity)
             }
@@ -85,16 +90,18 @@ struct FocusSessionView: View {
                 model.isSessionActive
                 ? model.sessionSecondsLeft(at: context.date)
                 : model.selectedDurationMinutes * 60
-            Text(countdownText(seconds: seconds))
+            let formatted = countdownText(seconds: seconds)
+            Text(formatted)
                 .font(StillnessFont.clock)
                 .tracking(-1.6)
                 .foregroundStyle(StillnessColor.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 // Rolls only when a change is animated (picking a length); per-second ticks are not.
-                .contentTransition(.numericText(value: Double(seconds)))
+                .contentTransition(reduceMotion ? .identity : .numericText(value: Double(seconds)))
+                .accessibilityLabel(model.isSessionActive ? "Time left" : "Session length")
+                .accessibilityValue(formatted)
         }
-        .accessibilityLabel(model.isSessionActive ? "Time left" : "Session length")
     }
 
     private var heroSubtitle: some View {
@@ -112,7 +119,7 @@ struct FocusSessionView: View {
         .font(StillnessFont.body)
         .foregroundStyle(StillnessColor.ink2)
         .lineLimit(1)
-        .contentTransition(.numericText())
+        .contentTransition(reduceMotion ? .identity : .numericText())
     }
 
     @ViewBuilder
@@ -122,10 +129,7 @@ struct FocusSessionView: View {
                 StillnessHoldButton(
                     idleTitle: "Hold \(model.unlockFrictionDelay.rawValue)s to end early",
                     duration: model.unlockFrictionDelay.seconds,
-                    onAbort: {
-                        model.recordFrictionSave()
-                        flashSaveNote()
-                    },
+                    onAbort: flashSaveNote,
                     onComplete: { model.endSessionEarly() }
                 )
                 .fixedSize()
@@ -143,7 +147,7 @@ struct FocusSessionView: View {
                 ) {
                     model.startSession()
                 }
-                .contentTransition(.numericText())
+                .contentTransition(reduceMotion ? .identity : .numericText())
                 .keyboardShortcut(.return, modifiers: .command)
                 .help("Start blocking (⌘Return)")
                 .transition(swapTransition)
@@ -162,12 +166,12 @@ struct FocusSessionView: View {
                     HStack {
                         Text("\(Int((progress * 100).rounded()))% done")
                         Spacer()
-                        let focusedSeconds = model.sessionFocusedSeconds(at: context.date)
-                        let focused =
-                            focusedSeconds == 0
+                        let blockedSeconds = model.sessionFocusedSeconds(at: context.date)
+                        let elapsed =
+                            blockedSeconds == 0
                             ? "0s"
-                            : FocusStatistics.formatFocusDuration(TimeInterval(focusedSeconds))
-                        Text("\(focused) focused")
+                            : FocusStatistics.formatFocusDuration(TimeInterval(blockedSeconds))
+                        Text("\(elapsed) blocked")
                     }
                     .font(StillnessFont.caption)
                     .foregroundStyle(StillnessColor.ink2)
@@ -179,7 +183,8 @@ struct FocusSessionView: View {
                 options: FocusDuration.presets.map(DurationOption.preset) + [.custom],
                 selection: model.durationOption,
                 label: durationLabel,
-                fillsWidth: true
+                fillsWidth: true,
+                accessibilityLabel: "Session length"
             ) { option in
                 switch option {
                 case .preset(let minutes): model.selectDuration(.preset(minutes))
@@ -224,7 +229,8 @@ struct FocusSessionView: View {
                     selection: model.unlockFrictionDelay,
                     label: { "\($0.rawValue)s" },
                     compact: true,
-                    isEnabled: !model.isProtectionActive
+                    isEnabled: !model.isProtectionActive,
+                    accessibilityLabel: "Hold delay"
                 ) {
                     model.setUnlockFrictionDelay($0)
                 }
@@ -264,7 +270,7 @@ struct FocusSessionView: View {
                             isLocked: model.isSessionActive,
                             onToggle: { model.setSessionSiteBlocked(site.domain, isBlocked: $0) },
                             onRemove: {
-                                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
+                                withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.18)) {
                                     model.removeDomain(site.domain)
                                 }
                             }
@@ -297,7 +303,7 @@ struct FocusSessionView: View {
             return
         }
         var added = false
-        withAnimation(reduceMotion ? nil : StillnessMotion.easeOut(0.22)) {
+        withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.22)) {
             added = model.addSessionSite(newSiteText)
         }
         if added {
@@ -311,11 +317,13 @@ struct FocusSessionView: View {
     private func flashSaveNote() {
         saveNoteToken += 1
         let token = saveNoteToken
-        withAnimation(StillnessMotion.easeOut(0.2)) { isShowingSaveNote = true }
+        withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.2)) { isShowingSaveNote = true }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2.4))
             guard token == saveNoteToken else { return }
-            withAnimation(.easeOut(duration: 0.3)) { isShowingSaveNote = false }
+            withAnimation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.24)) {
+                isShowingSaveNote = false
+            }
         }
     }
 
@@ -358,7 +366,7 @@ private struct SessionDoneBadge: View {
                 Text("Done")
                     .font(StillnessFont.bodySemibold)
                     .foregroundStyle(StillnessColor.ink)
-                Text("\(shortDurationText(minutes: minutes)) focused")
+                Text("\(shortDurationText(minutes: minutes)) blocked")
                     .font(StillnessFont.caption)
                     .foregroundStyle(StillnessColor.ink2)
             }
@@ -386,6 +394,7 @@ private struct CheckmarkShape: Shape {
 }
 
 private struct SessionSiteRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let site: SessionSite
     let isLocked: Bool
     let onToggle: (Bool) -> Void
@@ -415,7 +424,7 @@ private struct SessionSiteRow: View {
                     .stillnessSwitch()
             }
         }
-        .animation(.easeOut(duration: 0.16), value: site.isBlocked)
+        .animation(reduceMotion ? StillnessMotion.fade : StillnessMotion.easeOut(0.16), value: site.isBlocked)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(minHeight: 46)
@@ -445,7 +454,7 @@ private struct CustomDurationModal: View {
     init(initialMinutes: Int, onApply: @escaping (Int, Int) -> Void) {
         let comps = FocusDuration.components(totalMinutes: initialMinutes)
         _hours = State(initialValue: min(comps.hours, 12))
-        _minutes = State(initialValue: comps.minutes)
+        _minutes = State(initialValue: comps.hours >= 12 ? 0 : comps.minutes)
         self.onApply = onApply
     }
 
@@ -529,7 +538,7 @@ private struct CustomDurationModal: View {
                 Text("\(value)")
                     .font(StillnessFont.clockSmall)
                     .foregroundStyle(StillnessColor.ink)
-                    .contentTransition(.numericText(value: Double(value)))
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: Double(value)))
                     .frame(minWidth: 44)
                 stepperButton(
                     symbol: "plus", label: "Increase \(title.lowercased())", isEnabled: canIncrease, action: onIncrease)
@@ -537,7 +546,8 @@ private struct CustomDurationModal: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .background(StillnessColor.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(
+            StillnessColor.fill, in: RoundedRectangle(cornerRadius: StillnessRadius.largeButton, style: .continuous))
     }
 
     private func stepperButton(symbol: String, label: String, isEnabled: Bool, action: @escaping () -> Void)

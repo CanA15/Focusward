@@ -10,12 +10,19 @@ actor FirefoxAccessibilityAutomation {
     private static let enhancedUserInterfaceAttribute = "AXEnhancedUserInterface"
     private static let trustedCheckOptionPromptKey = "AXTrustedCheckOptionPrompt"
     private static let webAreaRole = "AXWebArea"
+    private static let axTimeoutSeconds: Float = 2
+    private static let windowInspectionTimeout: Duration = .seconds(2)
+    private static let maxWindows = 100
     private static let maxTraversalDepth = 16
     private static let maxVisitedElements = 600
 
     private let queue = DispatchSerialQueue(label: "app.focusward.local.firefox-automation")
     private var hasPromptedForAccessibility = false
     private var enhancedAccessibilityPID: pid_t?
+
+    init() {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Self.axTimeoutSeconds)
+    }
 
     nonisolated var unownedExecutor: UnownedSerialExecutor {
         queue.asUnownedSerialExecutor()
@@ -32,14 +39,16 @@ actor FirefoxAccessibilityAutomation {
 
         let pid = application.processIdentifier
         let appElement = AXUIElementCreateApplication(pid)
-        let windows = Self.axWindows(of: appElement)
+        let windows = Array(Self.axWindows(of: appElement).prefix(Self.maxWindows))
         guard !windows.isEmpty else { return [] }
 
         var snapshots: [BrowserTabSnapshot] = []
         var sawBrowserStructure = false
+        let deadline = ContinuousClock.now + Self.windowInspectionTimeout
 
         for (offset, window) in windows.enumerated() {
-            let inspection = Self.inspectWindow(window)
+            guard ContinuousClock.now < deadline else { break }
+            let inspection = Self.inspectWindow(window, needsAddressBar: false, deadline: deadline)
             if inspection.hasWebArea || inspection.addressBar != nil { sawBrowserStructure = true }
             if let url = inspection.url {
                 snapshots.append(
@@ -51,14 +60,32 @@ actor FirefoxAccessibilityAutomation {
             }
         }
 
-        // Firefox builds its full macOS accessibility tree lazily. Enable it once per process if needed.
-        if !sawBrowserStructure, enhancedAccessibilityPID != pid {
-            Self.setAttribute(Self.manualAccessibilityAttribute, of: appElement, to: kCFBooleanTrue)
-            Self.setAttribute(Self.enhancedUserInterfaceAttribute, of: appElement, to: kCFBooleanTrue)
-            enhancedAccessibilityPID = pid
-        }
-
+        if !sawBrowserStructure { enableAccessibilityTree(of: appElement, pid: pid) }
         return snapshots
+    }
+
+    /// The page in the focused Firefox window. Counting time never asks for Accessibility access.
+    func frontTabURL() -> String? {
+        guard AXIsProcessTrusted(), let application = runningFirefox() else { return nil }
+        let pid = application.processIdentifier
+        let appElement = AXUIElementCreateApplication(pid)
+        guard
+            let window = Self.axElement(from: Self.copyAttribute(kAXFocusedWindowAttribute, of: appElement))
+                ?? Self.axElement(from: Self.copyAttribute(kAXMainWindowAttribute, of: appElement))
+        else {
+            return nil
+        }
+        let inspection = Self.inspectWindow(window, needsAddressBar: false)
+        if !inspection.hasWebArea && inspection.addressBar == nil { enableAccessibilityTree(of: appElement, pid: pid) }
+        return inspection.url
+    }
+
+    // Firefox builds its full macOS accessibility tree lazily. Enable it once per process if needed.
+    private func enableAccessibilityTree(of appElement: AXUIElement, pid: pid_t) {
+        guard enhancedAccessibilityPID != pid else { return }
+        Self.setAttribute(Self.manualAccessibilityAttribute, of: appElement, to: kCFBooleanTrue)
+        Self.setAttribute(Self.enhancedUserInterfaceAttribute, of: appElement, to: kCFBooleanTrue)
+        enhancedAccessibilityPID = pid
     }
 
     func redirect(_ tab: BrowserTabSnapshot, to destination: URL) -> Bool {
@@ -72,29 +99,31 @@ actor FirefoxAccessibilityAutomation {
         }
 
         let windows = Self.axWindows(of: AXUIElementCreateApplication(processID))
-        guard windowIndex >= 1, windowIndex <= windows.count else { return false }
+        guard windowIndex >= 1, windowIndex <= Self.maxWindows, windowIndex <= windows.count else { return false }
 
         let window = windows[windowIndex - 1]
-        let inspection = Self.inspectWindow(window)
+        let inspection = Self.inspectWindow(window, needsAddressBar: true)
         guard inspection.url == tab.url, let addressBar = inspection.addressBar else { return false }
 
         let mainStatus = Self.setAttribute(kAXMainAttribute, of: window, to: kCFBooleanTrue)
         let focusStatus = Self.setAttribute(kAXFocusedAttribute, of: addressBar, to: kCFBooleanTrue)
+        let supportsConfirm = Self.supportsAction(kAXConfirmAction, on: addressBar)
         guard
+            Self.canPrepareRedirect(focusSucceeded: focusStatus == .success, supportsConfirm: supportsConfirm),
             Self.setAttribute(kAXValueAttribute, of: addressBar, to: destination.absoluteString as CFTypeRef)
                 == .success
         else {
             return false
         }
 
-        if Self.supportsAction(kAXConfirmAction, on: addressBar),
+        if supportsConfirm,
             AXUIElementPerformAction(addressBar, kAXConfirmAction as CFString) == .success
         {
             return true
         }
 
         // Verify the window and address bar still hold focus and the shield URL before posting Return.
-        let isWindowMain = mainStatus == .success || Self.boolAttribute(kAXMainAttribute, of: window)
+        let isWindowMain = mainStatus == .success && Self.boolAttribute(kAXMainAttribute, of: window)
         let isAddressBarFocused = focusStatus == .success && Self.boolAttribute(kAXFocusedAttribute, of: addressBar)
         guard
             Self.canSubmitWithReturnKey(
@@ -167,6 +196,10 @@ actor FirefoxAccessibilityAutomation {
         return candidateHost == webAreaHost
     }
 
+    static func canPrepareRedirect(focusSucceeded: Bool, supportsConfirm: Bool) -> Bool {
+        focusSucceeded || supportsConfirm
+    }
+
     static func canSubmitWithReturnKey(
         isWindowMain: Bool,
         isAddressBarFocused: Bool,
@@ -204,7 +237,11 @@ actor FirefoxAccessibilityAutomation {
         return AXIsProcessTrustedWithOptions([Self.trustedCheckOptionPromptKey: true] as CFDictionary)
     }
 
-    private static func inspectWindow(_ window: AXUIElement) -> WindowInspection {
+    private static func inspectWindow(
+        _ window: AXUIElement,
+        needsAddressBar: Bool,
+        deadline: ContinuousClock.Instant = ContinuousClock.now + windowInspectionTimeout
+    ) -> WindowInspection {
         var queue: [(element: AXUIElement, depth: Int, isInsideToolbar: Bool)] = [(window, 0, false)]
         var head = 0
         var visited = 0
@@ -212,7 +249,7 @@ actor FirefoxAccessibilityAutomation {
         var hasWebArea = false
         var bestAddressBar: AddressBarCandidate?
 
-        while head < queue.count, visited < maxVisitedElements {
+        while head < queue.count, visited < maxVisitedElements, ContinuousClock.now < deadline {
             let current = queue[head]
             head += 1
             visited += 1
@@ -220,7 +257,13 @@ actor FirefoxAccessibilityAutomation {
             let role = stringAttribute(kAXRoleAttribute, of: current.element)
             if role == webAreaRole {
                 hasWebArea = true
-                if webAreaURL == nil { webAreaURL = urlAttribute(kAXURLAttribute, of: current.element) }
+                if webAreaURL == nil,
+                    let candidate = urlAttribute(kAXURLAttribute, of: current.element),
+                    !candidate.isEmpty
+                {
+                    webAreaURL = candidate
+                }
+                if webAreaURL != nil && !needsAddressBar { break }
                 // Never traverse inside web page content.
                 continue
             }

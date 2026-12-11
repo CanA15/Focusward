@@ -24,36 +24,49 @@ enum StatisticsClockFormat: String, CaseIterable, Codable, Identifiable, Sendabl
 
     var id: Self { self }
 
-    var todayBucketAxisLabels: [String] {
+    /// The start of an hour, such as "1 PM" or "13:00". Hour 24 is the midnight that ends the day.
+    func hourLabel(_ hour: Int) -> String {
         switch self {
-        case .twelveHour: ["12 AM–4 AM", "4 AM–8 AM", "8 AM–12 PM", "12 PM–4 PM", "4 PM–8 PM", "8 PM–12 AM"]
+        case .twelveHour:
+            let wrapped = hour % 24
+            let display = wrapped % 12 == 0 ? 12 : wrapped % 12
+            return "\(display) \(wrapped < 12 ? "AM" : "PM")"
         case .twentyFourHour:
-            ["00:00–04:00", "04:00–08:00", "08:00–12:00", "12:00–16:00", "16:00–20:00", "20:00–24:00"]
+            return String(format: "%02d:00", hour)
         }
     }
 
-    var todayBucketRangeLabels: [String] {
-        todayBucketAxisLabels.map { $0.replacingOccurrences(of: "–", with: " – ") }
+    func hourRangeLabel(_ hour: Int) -> String {
+        "\(hourLabel(hour)) – \(hourLabel(hour + 1))"
     }
 }
 
-struct FocusChartBar: Equatable, Identifiable, Sendable {
+/// One bar of the Statistics chart: a day, or an hour of today, with the time on each listed website.
+struct WebsiteChartBar: Equatable, Identifiable, Sendable {
     let id: String
     let axisLabel: String
     let tooltipLabel: String
-    let valueLabel: String
-    let seconds: TimeInterval
-    let isPeak: Bool
     let showsAxisLabel: Bool
+    let secondsByDomain: [String: TimeInterval]
+    /// Today, or the current hour: still counting.
+    let isPartial: Bool
+    /// A later hour of today.
+    let isFuture: Bool
 
-    var hours: Double { seconds / 3_600.0 }
+    var totalSeconds: TimeInterval { secondsByDomain.values.reduce(0, +) }
+
+    func seconds(for domain: String?) -> TimeInterval {
+        guard let domain else { return totalSeconds }
+        return secondsByDomain[domain] ?? 0
+    }
 }
 
-struct BlockedWebsiteStat: Equatable, Identifiable, Sendable {
+struct WebsiteUsage: Equatable, Identifiable, Sendable {
     let domain: String
-    let attempts: Int
-    let shareOfTotal: Double
-    let percentLabel: String
+    let seconds: TimeInterval
+    let visits: Int
+    /// This website's part of all time on websites in the timeframe.
+    let share: Double
 
     var id: String { domain }
 }
@@ -61,97 +74,112 @@ struct BlockedWebsiteStat: Equatable, Identifiable, Sendable {
 struct StatisticsSummary: Equatable, Sendable {
     let timeframe: StatisticsTimeframe
     let dateRangeLabel: String
-    let totalFocusSeconds: TimeInterval
-    let completedSessions: Int
-    let hasActiveSession: Bool
-    let focusTrendPercent: Int?
+    let totalSeconds: TimeInterval
+    let trendPercent: Int?
+    let dailyAverageSeconds: TimeInterval
     let totalBlockedAttempts: Int
     let distinctBlockedWebsites: Int
-    let frictionSaves: Int
-    let bars: [FocusChartBar]
-    let topBlockedWebsites: [BlockedWebsiteStat]
+    let bars: [WebsiteChartBar]
+    /// The busiest finished day or hour; today and the current hour are still counting, so they never peak.
+    let peakBarID: String?
+    /// Most time first.
+    let websites: [WebsiteUsage]
+
+    var peakBar: WebsiteChartBar? { peakBarID.flatMap { id in bars.first { $0.id == id } } }
 }
 
 struct DailyStatisticsRecord: Codable, Equatable, Sendable {
-    static let maxDailyFocusSeconds: TimeInterval = 86_400
-    static let maxHourlyFocusSeconds: TimeInterval = 3_600
+    static let maxHourlySeconds: TimeInterval = 3_600
     static let maxCount = 1_000_000
     static let maxDomainsPerDay = 200
 
-    var focusedSeconds: TimeInterval
-    var focusedSecondsByHour: [Int: TimeInterval]
-    var completedSessions: Int
-    var blockedAttemptsByDomain: [String: Int]
-    var frictionSaves: Int
+    /// Seconds on each listed website, by hour of the day (0–23).
+    private(set) var websiteSecondsByHour: [String: [Int: TimeInterval]]
+    private(set) var websiteVisits: [String: Int]
+    private(set) var blockedAttemptsByDomain: [String: Int]
 
     init(
-        focusedSeconds: TimeInterval = 0,
-        focusedSecondsByHour: [Int: TimeInterval] = [:],
-        completedSessions: Int = 0,
-        blockedAttemptsByDomain: [String: Int] = [:],
-        frictionSaves: Int = 0
+        websiteSecondsByHour: [String: [Int: TimeInterval]] = [:],
+        websiteVisits: [String: Int] = [:],
+        blockedAttemptsByDomain: [String: Int] = [:]
     ) {
-        self.focusedSeconds = Self.clampFocusSeconds(focusedSeconds, max: Self.maxDailyFocusSeconds)
-        self.focusedSecondsByHour = Self.sanitizeHourly(focusedSecondsByHour)
-        self.completedSessions = Self.clampCount(completedSessions)
-        self.blockedAttemptsByDomain = Self.sanitizeDomains(blockedAttemptsByDomain)
-        self.frictionSaves = Self.clampCount(frictionSaves)
+        self.websiteSecondsByHour = Self.sanitizeWebsiteSeconds(websiteSecondsByHour)
+        self.websiteVisits = Self.sanitizeCounts(websiteVisits)
+        self.blockedAttemptsByDomain = Self.sanitizeCounts(blockedAttemptsByDomain)
     }
 
+    // Records from earlier versions also hold Block Session time and hold-to-unlock counts. Those are ignored and
+    // dropped on the next save; blocked visits carry over.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            focusedSeconds: try c.decodeIfPresent(TimeInterval.self, forKey: .focusedSeconds) ?? 0,
-            focusedSecondsByHour: try c.decodeIfPresent([Int: TimeInterval].self, forKey: .focusedSecondsByHour) ?? [:],
-            completedSessions: try c.decodeIfPresent(Int.self, forKey: .completedSessions) ?? 0,
-            blockedAttemptsByDomain: try c.decodeIfPresent([String: Int].self, forKey: .blockedAttemptsByDomain) ?? [:],
-            frictionSaves: try c.decodeIfPresent(Int.self, forKey: .frictionSaves) ?? 0
+            websiteSecondsByHour: try c.decodeIfPresent(
+                [String: [Int: TimeInterval]].self, forKey: .websiteSecondsByHour) ?? [:],
+            websiteVisits: try c.decodeIfPresent([String: Int].self, forKey: .websiteVisits) ?? [:],
+            blockedAttemptsByDomain: try c.decodeIfPresent([String: Int].self, forKey: .blockedAttemptsByDomain) ?? [:]
         )
     }
 
-    mutating func addFocusSeconds(_ seconds: TimeInterval, hour: Int) {
-        guard seconds.isFinite, seconds > 0 else { return }
-        focusedSeconds = Self.clampFocusSeconds(focusedSeconds + seconds, max: Self.maxDailyFocusSeconds)
-        if (0..<24).contains(hour) {
-            let current = focusedSecondsByHour[hour] ?? 0
-            focusedSecondsByHour[hour] = Self.clampFocusSeconds(current + seconds, max: Self.maxHourlyFocusSeconds)
-        }
+    var websiteSecondsByDomain: [String: TimeInterval] {
+        websiteSecondsByHour.mapValues { $0.values.reduce(0, +) }
     }
 
-    mutating func incrementCompletedSessions() {
-        completedSessions = Self.clampCount(completedSessions + 1)
+    var totalWebsiteSeconds: TimeInterval {
+        websiteSecondsByHour.values.reduce(0) { $0 + $1.values.reduce(0, +) }
+    }
+
+    func websiteSeconds(inHour hour: Int) -> [String: TimeInterval] {
+        websiteSecondsByHour.compactMapValues { $0[hour] }
+    }
+
+    mutating func addWebsiteSeconds(_ seconds: TimeInterval, domain: String, hour: Int) {
+        guard seconds.isFinite, seconds > 0, (0..<24).contains(hour),
+            websiteSecondsByHour[domain] != nil || websiteSecondsByHour.count < Self.maxDomainsPerDay
+        else {
+            return
+        }
+        let current = websiteSecondsByHour[domain]?[hour] ?? 0
+        websiteSecondsByHour[domain, default: [:]][hour] = min(current + seconds, Self.maxHourlySeconds)
+    }
+
+    mutating func recordWebsiteVisit(domain: String) {
+        Self.increment(&websiteVisits, domain: domain)
     }
 
     mutating func recordBlockedAttempt(domain: String) {
-        guard let normalized = DomainMatcher.normalizeRule(domain) else { return }
-        if let existing = blockedAttemptsByDomain[normalized] {
-            blockedAttemptsByDomain[normalized] = Self.clampCount(existing + 1)
-        } else if blockedAttemptsByDomain.count < Self.maxDomainsPerDay {
-            blockedAttemptsByDomain[normalized] = 1
+        Self.increment(&blockedAttemptsByDomain, domain: domain)
+    }
+
+    private static func increment(_ counts: inout [String: Int], domain: String) {
+        if let existing = counts[domain] {
+            counts[domain] = clampCount(existing + 1)
+        } else if counts.count < maxDomainsPerDay {
+            counts[domain] = 1
         }
-    }
-
-    mutating func recordFrictionSave() {
-        frictionSaves = Self.clampCount(frictionSaves + 1)
-    }
-
-    private static func clampFocusSeconds(_ value: TimeInterval, max upper: TimeInterval) -> TimeInterval {
-        value.isFinite && value > 0 ? min(value, upper) : 0
     }
 
     private static func clampCount(_ value: Int) -> Int {
         min(max(value, 0), maxCount)
     }
 
-    private static func sanitizeHourly(_ raw: [Int: TimeInterval]) -> [Int: TimeInterval] {
-        raw.reduce(into: [:]) { result, entry in
-            guard (0..<24).contains(entry.key) else { return }
-            let clamped = clampFocusSeconds(entry.value, max: maxHourlyFocusSeconds)
-            if clamped > 0 { result[entry.key] = clamped }
+    private static func sanitizeWebsiteSeconds(_ raw: [String: [Int: TimeInterval]]) -> [String: [Int: TimeInterval]] {
+        var normalized: [String: [Int: TimeInterval]] = [:]
+        for (domain, hours) in raw {
+            guard let clean = DomainMatcher.normalizeRule(domain) else { continue }
+            for (hour, seconds) in hours where (0..<24).contains(hour) && seconds.isFinite && seconds > 0 {
+                let merged = (normalized[clean]?[hour] ?? 0) + seconds
+                normalized[clean, default: [:]][hour] = min(merged, maxHourlySeconds)
+            }
         }
+        guard normalized.count > maxDomainsPerDay else { return normalized }
+        let kept = normalized.mapValues { $0.values.reduce(0, +) }
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(maxDomainsPerDay)
+            .map(\.key)
+        return normalized.filter { kept.contains($0.key) }
     }
 
-    private static func sanitizeDomains(_ raw: [String: Int]) -> [String: Int] {
+    private static func sanitizeCounts(_ raw: [String: Int]) -> [String: Int] {
         var normalized: [String: Int] = [:]
         for (domain, value) in raw {
             guard let clean = DomainMatcher.normalizeRule(domain) else { continue }
@@ -169,8 +197,9 @@ struct DailyStatisticsRecord: Codable, Equatable, Sendable {
 
 struct FocusStatistics: Codable, Equatable, Sendable {
     static let maxRetainedDays = 90
-    static let maxSessionSeconds = TimeInterval(FocusDuration.maximumMinutes * 60)
     static let minimumTrendPriorSeconds: TimeInterval = 30 * 60
+    /// One recording never credits more than an hour, however far apart its dates are.
+    static let maxRecordedSpan: TimeInterval = 3_600
 
     private(set) var dailyRecords: [String: DailyStatisticsRecord]
 
@@ -184,75 +213,29 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         dailyRecords = Self.sanitizeKeys(raw)
     }
 
-    // Pauses are periods inside the session when the Mac slept. They count as neither focus time nor hours.
-    mutating func recordFocusSession(
-        from start: Date,
-        to end: Date,
-        completed: Bool,
-        excluding pauses: [DateInterval] = [],
-        pruningRelativeTo referenceDate: Date? = nil,
-        calendar: Calendar = .current
-    ) {
-        let duration = end.timeIntervalSince(start)
-        guard duration.isFinite, duration > 0 else { return }
-
-        // Cap any single recorded session to FocusDuration.maximumMinutes for defense-in-depth.
-        let cappedEnd = min(end, start.addingTimeInterval(Self.maxSessionSeconds))
-        var lastSegmentDayKey: String?
-        for segment in Self.awakeSegments(from: start, to: cappedEnd, excluding: pauses) {
-            if let dayKey = addFocusTime(from: segment.start, to: segment.end, calendar: calendar) {
-                lastSegmentDayKey = dayKey
-            }
-        }
-
-        if completed, let completionDayKey = lastSegmentDayKey {
-            updateRecord(forKey: completionDayKey) { $0.incrementCompletedSessions() }
-        }
-
-        pruneOlderRecords(relativeTo: max(cappedEnd, referenceDate ?? cappedEnd), calendar: calendar)
-    }
-
-    static func awakeSeconds(from start: Date, to end: Date, excluding pauses: [DateInterval]) -> TimeInterval {
-        awakeSegments(from: start, to: end, excluding: pauses).reduce(0) { $0 + $1.duration }
-    }
-
-    private mutating func addFocusTime(from start: Date, to end: Date, calendar: Calendar) -> String? {
+    /// Adds time on a website, split at each hour so the Today chart and day totals stay exact.
+    mutating func recordWebsiteTime(domain: String, from start: Date, to end: Date, calendar: Calendar = .current) {
+        guard let normalized = DomainMatcher.normalizeRule(domain), end > start else { return }
+        let cappedEnd = min(end, start.addingTimeInterval(Self.maxRecordedSpan))
         var cursor = start
-        var iterations = 0
-        let maxIterations = FocusDuration.maximumHours + 4
-        var lastDayKey: String?
-
-        while cursor < end && iterations < maxIterations {
-            iterations += 1
-            let dayKey = Self.dayKey(for: cursor, calendar: calendar)
+        while cursor < cappedEnd {
+            let hourEnd = calendar.dateInterval(of: .hour, for: cursor)?.end ?? cursor.addingTimeInterval(3_600)
+            let segmentEnd = min(cappedEnd, hourEnd)
+            let seconds = segmentEnd.timeIntervalSince(cursor)
+            guard seconds > 0 else { break }
             let hour = calendar.component(.hour, from: cursor)
-            let nextHour = calendar.dateInterval(of: .hour, for: cursor)?.end ?? cursor.addingTimeInterval(3_600)
-            let segmentEnd = min(end, nextHour)
-            let segmentSeconds = segmentEnd.timeIntervalSince(cursor)
-            guard segmentSeconds > 0 else { break }
-
-            updateRecord(forKey: dayKey) { $0.addFocusSeconds(segmentSeconds, hour: hour) }
-            lastDayKey = dayKey
+            updateRecord(forKey: Self.dayKey(for: cursor, calendar: calendar)) {
+                $0.addWebsiteSeconds(seconds, domain: normalized, hour: hour)
+            }
             cursor = segmentEnd
         }
-        return lastDayKey
+        pruneOlderRecords(relativeTo: cappedEnd, calendar: calendar)
     }
 
-    private static func awakeSegments(from start: Date, to end: Date, excluding pauses: [DateInterval])
-        -> [DateInterval]
-    {
-        guard end > start else { return [] }
-        var segments: [DateInterval] = []
-        var cursor = start
-        for pause in pauses.sorted(by: { $0.start < $1.start }) {
-            let pauseStart = max(pause.start, start)
-            let pauseEnd = min(pause.end, end)
-            guard pauseEnd > pauseStart, pauseEnd > cursor else { continue }
-            if pauseStart > cursor { segments.append(DateInterval(start: cursor, end: pauseStart)) }
-            cursor = max(cursor, pauseEnd)
-        }
-        if end > cursor { segments.append(DateInterval(start: cursor, end: end)) }
-        return segments
+    mutating func recordWebsiteVisit(domain: String, at date: Date, calendar: Calendar = .current) {
+        guard let normalized = DomainMatcher.normalizeRule(domain) else { return }
+        updateRecord(forKey: Self.dayKey(for: date, calendar: calendar)) { $0.recordWebsiteVisit(domain: normalized) }
+        pruneOlderRecords(relativeTo: date, calendar: calendar)
     }
 
     mutating func recordBlockedAttempt(domain: String, at date: Date, calendar: Calendar = .current) {
@@ -263,138 +246,103 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         pruneOlderRecords(relativeTo: date, calendar: calendar)
     }
 
-    mutating func recordFrictionSave(at date: Date, calendar: Calendar = .current) {
-        updateRecord(forKey: Self.dayKey(for: date, calendar: calendar)) { $0.recordFrictionSave() }
-        pruneOlderRecords(relativeTo: date, calendar: calendar)
-    }
-
     func summary(
         for timeframe: StatisticsTimeframe,
         asOf date: Date,
-        activeSessionStart: Date? = nil,
-        activeSessionEnd: Date? = nil,
-        activeSessionPauses: [DateInterval] = [],
         clockFormat: StatisticsClockFormat = .defaultFormat,
         calendar: Calendar = .current
     ) -> StatisticsSummary {
-        let (working, hasActiveSession) = snapshotIncludingLiveActivity(
-            asOf: date,
-            activeSessionStart: activeSessionStart,
-            activeSessionEnd: activeSessionEnd,
-            activeSessionPauses: activeSessionPauses,
-            calendar: calendar
-        )
-
         let todayStart = calendar.startOfDay(for: date)
-        let currentDates = Self.trailingDates(endingAt: todayStart, count: timeframe.dayCount, calendar: calendar)
+        let dates = Self.trailingDates(endingAt: todayStart, count: timeframe.dayCount, calendar: calendar)
+        let records = dates.compactMap { dailyRecords[Self.dayKey(for: $0, calendar: calendar)] }
 
-        var totalFocus: TimeInterval = 0
-        var completedSessions = 0
-        var frictionSaves = 0
-        var domainCounts: [String: Int] = [:]
-
-        for day in currentDates {
-            guard let record = working.dailyRecords[Self.dayKey(for: day, calendar: calendar)] else { continue }
-            totalFocus += record.focusedSeconds
-            completedSessions += record.completedSessions
-            frictionSaves += record.frictionSaves
-            for (domain, count) in record.blockedAttemptsByDomain {
-                domainCounts[domain, default: 0] += count
-            }
+        var secondsByDomain: [String: TimeInterval] = [:]
+        var visitsByDomain: [String: Int] = [:]
+        var blockedByDomain: [String: Int] = [:]
+        for record in records {
+            secondsByDomain.merge(record.websiteSecondsByDomain, uniquingKeysWith: +)
+            visitsByDomain.merge(record.websiteVisits, uniquingKeysWith: +)
+            blockedByDomain.merge(record.blockedAttemptsByDomain, uniquingKeysWith: +)
         }
 
-        let totalBlocks = domainCounts.values.reduce(0, +)
-        return StatisticsSummary(
-            timeframe: timeframe,
-            dateRangeLabel: Self.dateRangeLabel(for: timeframe, dates: currentDates, calendar: calendar),
-            totalFocusSeconds: totalFocus,
-            completedSessions: completedSessions,
-            hasActiveSession: hasActiveSession,
-            focusTrendPercent: Self.focusTrendPercent(
-                timeframe: timeframe,
-                currentFocus: totalFocus,
-                asOf: date,
-                todayStart: todayStart,
-                records: working.dailyRecords,
-                calendar: calendar
-            ),
-            totalBlockedAttempts: totalBlocks,
-            distinctBlockedWebsites: domainCounts.count,
-            frictionSaves: frictionSaves,
-            bars: Self.buildBars(
-                timeframe: timeframe,
-                dates: currentDates,
-                records: working.dailyRecords,
-                clockFormat: clockFormat,
-                calendar: calendar
-            ),
-            topBlockedWebsites: Self.topBlockedWebsites(counts: domainCounts, totalBlocks: totalBlocks)
-        )
-    }
-
-    private func snapshotIncludingLiveActivity(
-        asOf date: Date,
-        activeSessionStart: Date?,
-        activeSessionEnd: Date?,
-        activeSessionPauses: [DateInterval],
-        calendar: Calendar
-    ) -> (statistics: FocusStatistics, hasActiveSession: Bool) {
-        // Build a working copy that includes any in-progress session elapsed seconds.
-        var working = self
-        var hasActiveSession = false
-        if let activeSessionStart {
-            let effectiveEnd = activeSessionEnd.map { min(date, $0) } ?? date
-            let isCompleted = activeSessionEnd.map { date >= $0 } ?? false
-            hasActiveSession = !isCompleted && date >= activeSessionStart
-            if effectiveEnd > activeSessionStart {
-                working.recordFocusSession(
-                    from: activeSessionStart,
-                    to: effectiveEnd,
-                    completed: isCompleted,
-                    excluding: activeSessionPauses,
-                    pruningRelativeTo: date,
-                    calendar: calendar
+        let totalSeconds = secondsByDomain.values.reduce(0, +)
+        let websites = Set(secondsByDomain.keys).union(visitsByDomain.keys)
+            .map { domain in
+                let seconds = secondsByDomain[domain] ?? 0
+                return WebsiteUsage(
+                    domain: domain,
+                    seconds: seconds,
+                    visits: visitsByDomain[domain] ?? 0,
+                    share: totalSeconds > 0 ? seconds / totalSeconds : 0
                 )
             }
-        }
-        return (working, hasActiveSession)
+            .sorted {
+                if $0.seconds != $1.seconds { return $0.seconds > $1.seconds }
+                if $0.visits != $1.visits { return $0.visits > $1.visits }
+                return $0.domain < $1.domain
+            }
+
+        let bars =
+            timeframe == .today
+            ? hourlyBars(asOf: date, todayStart: todayStart, clockFormat: clockFormat, calendar: calendar)
+            : dailyBars(for: timeframe, dates: dates, calendar: calendar)
+        let averageDays = timeframe == .today ? StatisticsTimeframe.sevenDays.dayCount : timeframe.dayCount
+
+        return StatisticsSummary(
+            timeframe: timeframe,
+            dateRangeLabel: Self.dateRangeLabel(for: timeframe, dates: dates, calendar: calendar),
+            totalSeconds: totalSeconds,
+            trendPercent: trendPercent(
+                timeframe: timeframe,
+                currentSeconds: totalSeconds,
+                asOf: date,
+                todayStart: todayStart,
+                calendar: calendar
+            ),
+            dailyAverageSeconds: dailyAverageSeconds(
+                days: averageDays, asOf: date, todayStart: todayStart, calendar: calendar),
+            totalBlockedAttempts: blockedByDomain.values.reduce(0, +),
+            distinctBlockedWebsites: blockedByDomain.count,
+            bars: bars,
+            peakBarID: Self.peakBarID(in: bars, preferringLatest: timeframe != .today),
+            websites: websites
+        )
     }
 
-    private static func focusTrendPercent(
+    /// The prior window's last day counts only as far into the day as today has gone, so a morning check compares
+    /// like with like.
+    private func trendPercent(
         timeframe: StatisticsTimeframe,
-        currentFocus: TimeInterval,
+        currentSeconds: TimeInterval,
         asOf date: Date,
         todayStart: Date,
-        records: [String: DailyStatisticsRecord],
         calendar: Calendar
     ) -> Int? {
         let days = timeframe.dayCount
         guard timeframe != .today, let priorEnd = calendar.date(byAdding: .day, value: -days, to: todayStart) else {
             return nil
         }
-        let dayLength =
-            calendar.dateInterval(of: .day, for: date)?.duration ?? DailyStatisticsRecord.maxDailyFocusSeconds
-        let elapsedFraction = dayLength > 0 ? min(max(date.timeIntervalSince(todayStart) / dayLength, 0), 1) : 1
-        let priorDates = trailingDates(endingAt: priorEnd, count: days, calendar: calendar)
-        let priorFocus = priorDates.enumerated().reduce(0.0) { total, entry in
-            let seconds = records[dayKey(for: entry.element, calendar: calendar)]?.focusedSeconds ?? 0
-            return total + (entry.offset == priorDates.count - 1 ? seconds * elapsedFraction : seconds)
+        let elapsed = Self.elapsedFractionOfDay(asOf: date, todayStart: todayStart, calendar: calendar)
+        let priorDates = Self.trailingDates(endingAt: priorEnd, count: days, calendar: calendar)
+        let priorSeconds = priorDates.enumerated().reduce(0.0) { total, entry in
+            let seconds = dailyRecords[Self.dayKey(for: entry.element, calendar: calendar)]?.totalWebsiteSeconds ?? 0
+            return total + (entry.offset == priorDates.count - 1 ? seconds * elapsed : seconds)
         }
-        guard priorFocus >= minimumTrendPriorSeconds else { return nil }
-        return Int((((currentFocus - priorFocus) / priorFocus) * 100).rounded())
+        guard priorSeconds >= Self.minimumTrendPriorSeconds else { return nil }
+        return Int((((currentSeconds - priorSeconds) / priorSeconds) * 100).rounded())
     }
 
-    private static func topBlockedWebsites(counts: [String: Int], totalBlocks: Int) -> [BlockedWebsiteStat] {
-        let sortedDomains = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-        return sortedDomains.prefix(8).map { domain, attempts in
-            let share = totalBlocks > 0 ? Double(attempts) / Double(totalBlocks) : 0
-            return BlockedWebsiteStat(
-                domain: domain,
-                attempts: attempts,
-                shareOfTotal: share,
-                percentLabel: formatPercentShare(share)
-            )
+    /// Today counts as the part of a day that has passed, so an unfinished day doesn't pull the average down.
+    private func dailyAverageSeconds(days: Int, asOf date: Date, todayStart: Date, calendar: Calendar)
+        -> TimeInterval
+    {
+        let dates = Self.trailingDates(endingAt: todayStart, count: days, calendar: calendar)
+        let total = dates.reduce(0.0) {
+            $0 + (dailyRecords[Self.dayKey(for: $1, calendar: calendar)]?.totalWebsiteSeconds ?? 0)
         }
+        let elapsedDays =
+            Double(max(0, days - 1)) + Self.elapsedFractionOfDay(asOf: date, todayStart: todayStart, calendar: calendar)
+        return elapsedDays > 0 ? total / elapsedDays : 0
     }
 
     static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
@@ -402,9 +350,22 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
     }
 
+    /// Whole minutes for time on websites, such as "45m" or "2h 6m"; under a minute reads "<1m".
+    static func formatWebsiteDuration(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0m" }
+        let capped = min(seconds, TimeInterval(maxRetainedDays) * 86_400)
+        let totalMinutes = Int((capped / 60).rounded())
+        guard totalMinutes > 0 else { return "<1m" }
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        if hours > 0 { return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h" }
+        return "\(minutes)m"
+    }
+
+    /// Seconds-level duration for the live Block Session readout, such as "45s", "19m 30s", or "1h 2m".
     static func formatFocusDuration(_ seconds: TimeInterval) -> String {
         guard seconds.isFinite, seconds > 0 else { return "0m" }
-        let capped = min(seconds, TimeInterval(maxRetainedDays) * DailyStatisticsRecord.maxDailyFocusSeconds)
+        let capped = min(seconds, TimeInterval(maxRetainedDays) * 86_400)
         let totalSeconds = Int(capped.rounded())
         guard totalSeconds > 0 else { return "<1s" }
 
@@ -427,6 +388,22 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         let percent = Int((clamped * 100).rounded())
         if percent == 0 { return "<1%" }
         return clamped < 1 ? "\(min(percent, 99))%" : "100%"
+    }
+
+    // Seconds the Mac was awake between two dates, leaving out sleep. Used for the live Block Session readout.
+    static func awakeSeconds(from start: Date, to end: Date, excluding pauses: [DateInterval]) -> TimeInterval {
+        guard end > start else { return 0 }
+        var awake: TimeInterval = 0
+        var cursor = start
+        for pause in pauses.sorted(by: { $0.start < $1.start }) {
+            let pauseStart = max(pause.start, start)
+            let pauseEnd = min(pause.end, end)
+            guard pauseEnd > pauseStart, pauseEnd > cursor else { continue }
+            if pauseStart > cursor { awake += pauseStart.timeIntervalSince(cursor) }
+            cursor = max(cursor, pauseEnd)
+        }
+        if end > cursor { awake += end.timeIntervalSince(cursor) }
+        return awake
     }
 
     private mutating func updateRecord(forKey key: String, _ mutate: (inout DailyStatisticsRecord) -> Void) {
@@ -454,91 +431,80 @@ struct FocusStatistics: Codable, Equatable, Sendable {
         guard count > 0 else { return [] }
         return (0..<count).compactMap { calendar.date(byAdding: .day, value: -(count - 1 - $0), to: endDayStart) }
     }
+
+    private static func elapsedFractionOfDay(asOf date: Date, todayStart: Date, calendar: Calendar) -> Double {
+        let dayLength = calendar.dateInterval(of: .day, for: date)?.duration ?? 86_400
+        return dayLength > 0 ? min(max(date.timeIntervalSince(todayStart) / dayLength, 0), 1) : 1
+    }
 }
 
 // MARK: - Chart & Key Helpers
 
 extension FocusStatistics {
-    private static func buildBars(
-        timeframe: StatisticsTimeframe,
-        dates: [Date],
-        records: [String: DailyStatisticsRecord],
+    private func hourlyBars(
+        asOf date: Date,
+        todayStart: Date,
         clockFormat: StatisticsClockFormat,
         calendar: Calendar
-    ) -> [FocusChartBar] {
-        if timeframe == .today {
-            return buildTodayBars(dates: dates, records: records, clockFormat: clockFormat, calendar: calendar)
-        }
-        return buildDailyBars(timeframe: timeframe, dates: dates, records: records, calendar: calendar)
-    }
-
-    private static func buildTodayBars(
-        dates: [Date],
-        records: [String: DailyStatisticsRecord],
-        clockFormat: StatisticsClockFormat,
-        calendar: Calendar
-    ) -> [FocusChartBar] {
-        let record = dates.last.flatMap { records[dayKey(for: $0, calendar: calendar)] }
-        let labels = clockFormat.todayBucketAxisLabels
-        let ranges = clockFormat.todayBucketRangeLabels
-        let bucketSeconds: [TimeInterval] = (0..<6).map { bucket in
-            let startHour = bucket * 4
-            return (startHour..<(startHour + 4)).reduce(0.0) { $0 + (record?.focusedSecondsByHour[$1] ?? 0) }
-        }
-        let maxSeconds = bucketSeconds.max() ?? 0
-        let peakIndex = maxSeconds > 0 ? bucketSeconds.firstIndex(of: maxSeconds) : nil
-        return bucketSeconds.enumerated().map { idx, seconds in
-            FocusChartBar(
-                id: "bucket-\(idx)",
-                axisLabel: labels[idx],
-                tooltipLabel: ranges[idx],
-                valueLabel: formatFocusDuration(seconds),
-                seconds: seconds,
-                isPeak: idx == peakIndex,
-                showsAxisLabel: true
+    ) -> [WebsiteChartBar] {
+        let record = dailyRecords[Self.dayKey(for: todayStart, calendar: calendar)]
+        let currentHour = calendar.component(.hour, from: date)
+        return (0..<24).map { hour in
+            WebsiteChartBar(
+                id: "hour-\(hour)",
+                axisLabel: clockFormat.hourLabel(hour),
+                tooltipLabel: clockFormat.hourRangeLabel(hour),
+                showsAxisLabel: hour % 6 == 0,
+                secondsByDomain: record?.websiteSeconds(inHour: hour) ?? [:],
+                isPartial: hour == currentHour,
+                isFuture: hour > currentHour
             )
         }
     }
 
-    private static func buildDailyBars(
-        timeframe: StatisticsTimeframe,
+    private func dailyBars(
+        for timeframe: StatisticsTimeframe,
         dates: [Date],
-        records: [String: DailyStatisticsRecord],
         calendar: Calendar
-    ) -> [FocusChartBar] {
-        let keys = dates.map { dayKey(for: $0, calendar: calendar) }
-        let daySeconds = keys.map { records[$0]?.focusedSeconds ?? 0 }
-        let maxSeconds = daySeconds.max() ?? 0
-        let peakIndex = maxSeconds > 0 ? daySeconds.lastIndex(of: maxSeconds) : nil
-        let localized = calendarWithLocale(calendar)
+    ) -> [WebsiteChartBar] {
+        let localized = Self.calendarWithLocale(calendar)
         let lastIndex = max(0, dates.count - 1)
 
         return dates.enumerated().map { idx, day in
-            let seconds = daySeconds[idx]
-            let monthDay = shortMonthDay(for: day, calendar: localized)
+            let key = Self.dayKey(for: day, calendar: calendar)
+            let monthDay = Self.shortMonthDay(for: day, calendar: localized)
+            let weekday = Self.shortWeekday(for: day, calendar: localized)
+            let isToday = idx == lastIndex
             let axisLabel: String
             let tooltipLabel: String
-            let showsAxisLabel: Bool
-            if timeframe == .sevenDays {
-                let weekday = shortWeekday(for: day, calendar: localized)
+            if isToday {
+                axisLabel = "Today"
+                tooltipLabel = "Today, \(monthDay)"
+            } else if timeframe == .sevenDays {
                 axisLabel = weekday
                 tooltipLabel = weekday.isEmpty ? monthDay : "\(weekday), \(monthDay)"
-                showsAxisLabel = true
             } else {
                 axisLabel = monthDay
                 tooltipLabel = monthDay
-                showsAxisLabel = idx == 0 || idx == lastIndex || (idx % 7 == 0 && lastIndex - idx >= 3)
             }
-            return FocusChartBar(
-                id: keys[idx],
+            return WebsiteChartBar(
+                id: key,
                 axisLabel: axisLabel,
                 tooltipLabel: tooltipLabel,
-                valueLabel: formatFocusDuration(seconds),
-                seconds: seconds,
-                isPeak: idx == peakIndex,
-                showsAxisLabel: showsAxisLabel
+                showsAxisLabel: timeframe == .sevenDays
+                    || idx == 0 || idx == lastIndex || (idx % 7 == 0 && lastIndex - idx >= 3),
+                secondsByDomain: dailyRecords[key]?.websiteSecondsByDomain ?? [:],
+                isPartial: isToday,
+                isFuture: false
             )
         }
+    }
+
+    private static func peakBarID(in bars: [WebsiteChartBar], preferringLatest: Bool) -> String? {
+        let finished = bars.filter { !$0.isPartial && !$0.isFuture && $0.totalSeconds > 0 }
+        guard let most = finished.map(\.totalSeconds).max() else { return nil }
+        let peaks = finished.filter { $0.totalSeconds == most }
+        return (preferringLatest ? peaks.last : peaks.first)?.id
     }
 
     private static func dateRangeLabel(
